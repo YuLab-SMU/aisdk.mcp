@@ -171,10 +171,21 @@ McpServer <- R6::R6Class(
           name = self$name,
           version = self$version
         ),
-        capabilities = list(
-          tools = if (length(self$tools) > 0) list() else NULL,
-          resources = if (length(self$resources) > 0) list() else NULL
-        )
+        # MCP spec: each declared capability is an OBJECT. jsonlite renders an
+        # empty unnamed R list as `[]` (array), which the official MCP SDK
+        # (2.x, as used by dsh) rejects with "expected object, received
+        # array" — so an empty capability must be an explicitly named empty
+        # list, and undeclared capabilities must be omitted, never `null`.
+        capabilities = {
+          caps <- list()
+          if (length(self$tools) > 0) {
+            caps$tools <- structure(list(), names = character(0))
+          }
+          if (length(self$resources) > 0) {
+            caps$resources <- structure(list(), names = character(0))
+          }
+          caps
+        }
       )
     },
 

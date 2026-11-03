@@ -1,3 +1,12 @@
+# aisdk.mcp 0.1.3.001
+
+* `create_mcp_server()` initialize reply: declared capabilities are now spec-
+  conformant objects (`"tools":{}`, not `"tools":[]`) and undeclared ones are
+  omitted instead of `null`. The old wire form made the official MCP SDK 2.x
+  (as used by dsh) reject the whole reply with "expected object, received
+  array", so MCP tools of every stdio `create_mcp_server()` server never
+  reached clients that validate strictly.
+
 # aisdk.mcp 0.1.3
 
 * New `mcp_action()`: bind one tool into a data-first function. It reads the
