@@ -137,8 +137,14 @@ mcp_catalog_text <- function(clients) {
                   if (name %in% required) ", required" else "")
         }, character(1)), collapse = "; ")
       }
-      sprintf("- %s: %s\n  parameters: %s",
-              tool$name, first_line(tool$description %||% ""), params)
+      returns <- names(tool$outputSchema$properties %||% list())
+      sprintf("- %s: %s\n  parameters: %s%s",
+              tool$name, first_line(tool$description %||% ""), params,
+              if (length(returns)) {
+                paste0("\n  returns: ", paste(returns, collapse = ", "))
+              } else {
+                ""
+              })
     }, character(1))
     paste0("# ", name, "\n", paste(lines, collapse = "\n"))
   })
@@ -165,6 +171,8 @@ mcp_catalog_text <- function(clients) {
     "- When an argument takes an identifier (a datasource, a species, a library)",
     "  and its valid values are not listed above, call the tool that lists them",
     "  and take the value from its result. Never hardcode a guessed identifier.",
+    "- If no listing tool can supply a required value, do not guess it: choose",
+    "  another tool whose arguments you can fill with certainty.",
     "- `into` must be one of that tool's parameters.",
     "- `as` is \"array\" for a JSON array, \"lines\" for one carriage-return",
     "  separated string, \"scalar\" for one number or flag. Omit it when the",
