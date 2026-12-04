@@ -24,10 +24,12 @@ export(mcp_router)
 export(mcp_run)
 export(mcp_sampling_handler)
 importFrom(R6,R6Class)
-importFrom(aisdk,generate_text)
-importFrom(aisdk,tool)
-importFrom(aisdk,z_object)
-importFrom(aisdk,z_string)
+importFrom(aisdk,
+  generate_text,
+  tool,
+  z_object,
+  z_string
+)
 importFrom(callr,r)
 importFrom(httr2,request)
 importFrom(jsonlite,toJSON)
