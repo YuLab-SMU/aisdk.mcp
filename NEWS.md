@@ -1,3 +1,26 @@
+# aisdk.mcp 0.1.4
+
+* `McpServer$listen()` reads the process standard input. It read `stdin()`,
+  which under `Rscript` (a script file or `-e`) is R's console and returns
+  end-of-file at once: a server launched by an MCP client exited before reading
+  a single request. It now opens `file("stdin")` once, and takes an optional
+  `input` connection.
+* Tool calls run with R's standard output diverted. stdout is the protocol
+  channel, so anything a tool printed (`print()`, `cat()`, a package's progress
+  lines) arrived between JSON-RPC messages and a conforming client dropped the
+  stream. What a tool prints is returned as an extra text item instead.
+  Output written by child processes straight to file descriptor 1 is not
+  covered; route it through R or to stderr.
+* `ping` is answered with an empty result, as the protocol requires; it used to
+  get "Method not found".
+* `initialize` answers with the protocol version the client asked for when the
+  server speaks it (2024-11-05, 2025-03-26, 2025-06-18), otherwise the newest.
+* A tool returning a character vector comes back as one newline-joined text,
+  not a deparsed `c(...)`.
+* Tests: `test-mcp-server-stdio.R` drives a real `Rscript` server over pipes;
+  `process_message()` alone skipped the transport, which is how the stdin bug
+  went unnoticed.
+
 # aisdk.mcp 0.1.3.001
 
 * `create_mcp_server()` initialize reply: declared capabilities are now spec-

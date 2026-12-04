@@ -71,14 +71,29 @@ McpServer <- R6::R6Class(
     },
 
     #' @description
-    #' Start listening for MCP requests on stdin/stdout
+    #' Start listening for MCP requests on stdin/stdout.
     #' This is a blocking call.
-    listen = function() {
+    #'
+    #' Requests are read from the PROCESS standard input. Under `Rscript`
+    #' (both `Rscript file.R` and `Rscript -e`), `stdin()` is R's console, not
+    #' the process stdin, and returns end-of-file at once -- a server launched
+    #' by an MCP client then exits before reading a single request. The default
+    #' therefore opens `file("stdin")`, once, and keeps it open.
+    #' @param input A connection to read requests from. Defaults to the
+    #'   process standard input; pass another connection to drive the server
+    #'   from a file or a test.
+    listen = function(input = NULL) {
       message("MCP Server '", self$name, "' listening on stdio...")
+      if (is.null(input)) {
+        input <- file("stdin")
+      }
+      if (!isOpen(input)) {
+        open(input, "r")
+        on.exit(close(input), add = TRUE)
+      }
 
       while (TRUE) {
-        # Read a line from stdin
-        line <- readLines(con = stdin(), n = 1, warn = FALSE)
+        line <- readLines(con = input, n = 1, warn = FALSE)
 
         if (length(line) == 0) {
           # EOF - client disconnected
@@ -89,10 +104,9 @@ McpServer <- R6::R6Class(
           next
         }
 
-        # Process the request
         response <- private$handle_message(line)
 
-        # Send response if not NULL (notifications don't get responses)
+        # Notifications don't get responses
         if (!is.null(response)) {
           private$send_response(response)
         }
@@ -155,6 +169,7 @@ McpServer <- R6::R6Class(
     get_handler = function(method) {
       handlers <- list(
         "initialize" = private$handle_initialize,
+        "ping" = private$handle_ping,
         "notifications/initialized" = private$handle_initialized,
         "tools/list" = private$handle_tools_list,
         "tools/call" = private$handle_tools_call,
@@ -165,8 +180,18 @@ McpServer <- R6::R6Class(
     },
 
     handle_initialize = function(params) {
+      # Answer with the version the client asked for when this server speaks
+      # it (the methods implemented here are unchanged across these
+      # revisions), otherwise with the newest one it does speak; the client
+      # decides whether it can continue.
+      requested <- params$protocolVersion %||% ""
+      version <- if (requested %in% MCP_SERVER_PROTOCOL_VERSIONS) {
+        requested
+      } else {
+        MCP_SERVER_PROTOCOL_VERSIONS[[length(MCP_SERVER_PROTOCOL_VERSIONS)]]
+      }
       list(
-        protocolVersion = "2024-11-05",
+        protocolVersion = version,
         serverInfo = list(
           name = self$name,
           version = self$version
@@ -194,6 +219,12 @@ McpServer <- R6::R6Class(
       NULL
     },
 
+    # MCP requires every party to answer `ping` with an empty result; without
+    # it clients that keep the connection alive this way saw "Method not found".
+    handle_ping = function(params) {
+      structure(list(), names = character(0))
+    },
+
     handle_tools_list = function(params) {
       tool_defs <- lapply(self$tools, function(t) {
         list(
@@ -214,28 +245,44 @@ McpServer <- R6::R6Class(
         stop("Unknown tool: ", tool_name)
       }
 
-      # Execute the tool
+      # Execute the tool with R-level standard output diverted. stdout IS the
+      # protocol channel: anything a tool prints (print(), cat(), a package's
+      # progress lines) would otherwise land between JSON-RPC messages, and a
+      # conforming client rejects the stream. What the tool printed is kept
+      # and returned as an extra text item after the result.
+      printed <- character()
+      sink_con <- textConnection("printed", open = "w", local = TRUE)
+      sink(sink_con, type = "output")
       result <- tryCatch({
         tool$run(arguments)
       }, error = function(e) {
-        return(list(
+        list(
           content = list(
             list(type = "text", text = paste("Error:", conditionMessage(e)))
           ),
           isError = TRUE
-        ))
+        )
+      }, finally = {
+        sink(type = "output")
+        close(sink_con)
       })
 
-      # Format result as MCP content
-      if (is.list(result) && !is.null(result$content)) {
+      out <- if (is.list(result) && !is.null(result$content)) {
         result
       } else {
         list(
           content = list(
-            list(type = "text", text = as.character(result))
+            list(type = "text", text = mcp_text_value(result))
           )
         )
       }
+      if (length(printed) && any(nzchar(printed))) {
+        out$content <- c(out$content, list(list(
+          type = "text",
+          text = paste0("[printed output]\n", paste(printed, collapse = "\n"))
+        )))
+      }
+      out
     },
 
     handle_resources_list = function(params) {
@@ -312,4 +359,23 @@ McpServer <- R6::R6Class(
 #' }
 create_mcp_server <- function(name = "r-mcp-server", version = "0.1.0") {
   McpServer$new(name, version)
+}
+
+
+# Protocol revisions this server answers to, oldest first.
+MCP_SERVER_PROTOCOL_VERSIONS <- c("2024-11-05", "2025-03-26", "2025-06-18")
+
+# One text string for a tool's return value: a character vector is joined by
+# newlines (as.character() on a list used to produce a deparsed "list(...)").
+mcp_text_value <- function(x) {
+  if (is.null(x)) {
+    return("")
+  }
+  if (is.character(x)) {
+    return(paste(x, collapse = "\n"))
+  }
+  if (is.atomic(x)) {
+    return(paste(format(x), collapse = "\n"))
+  }
+  as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
 }
