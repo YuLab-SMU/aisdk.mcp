@@ -117,3 +117,54 @@ test_that("direct worker answers come from a single approved tool observation", 
   expect_identical(team_request(x), out)
   expect_identical(x$model$n, 1L)
 })
+
+test_that("host checks enforce task-specific evidence once per receipt", {
+  expect_error(team_fixture(checks = list(unlisted = identity)), "known agents")
+  expect_error(team_fixture(checks = list(review = TRUE)), "functions")
+  n <- new.env(parent = emptyenv())
+  n$count <- 0L
+  check <- function(task, result) {
+    n$count <- n$count + 1L
+    identical(task, "read") && identical(result$text, "answer")
+  }
+  x <- team_fixture(checks = list(review = check))
+  ok <- team_request(x)
+  expect_true(ok$structuredContent$checked)
+  expect_identical(team_request(x), ok)
+  denied <- team_request(x, id = "second", task = "changed")
+  expect_true(denied$isError)
+  expect_identical(denied$structuredContent$status, "blocked")
+  expect_identical(denied$structuredContent$text, "")
+  expect_false(denied$structuredContent$checked)
+  expect_identical(team_request(x, id = "second", task = "changed"), denied)
+  expect_identical(n$count, 2L)
+  x <- team_fixture(checks = list(review = check), max_result_chars = 2L)
+  short <- team_request(x)
+  expect_true(short$isError)
+  expect_true(short$structuredContent$truncated)
+  expect_identical(short$structuredContent$text, "")
+  expect_identical(n$count, 2L)
+
+  for (bad in list(function(...) NA, function(...) 1, function(...) stop("private_detail"))) {
+    x <- team_fixture(checks = list(review = bad))
+    res <- team_request(x)
+    expect_true(res$isError)
+    expect_false(grepl("private_detail|answer", as.character(mcp_serialize(res))))
+  }
+})
+
+test_that("pinned delegates can require a checked reply", {
+  args <- list(task = "read", request_id = "first")
+  delegate <- function(x) {
+    transport <- function(msg) x$server$process_message(as.character(mcp_serialize(msg)))
+    client <- create_mcp_http_client("https://example.invalid", transport = transport)
+    on.exit(client$close())
+    expect_error(mcp_delegate_tool(client, "review", "Review", require_checked = NA))
+    mcp_delegate_tool(client, "review", "Review", require_checked = TRUE)$run(args)
+  }
+  x <- team_fixture()
+  expect_false(team_request(x)$structuredContent$checked)
+  expect_error(delegate(x), "receipt")
+  x <- team_fixture(checks = list(review = function(task, result) identical(result$text, "answer")))
+  expect_identical(delegate(x), "answer")
+})

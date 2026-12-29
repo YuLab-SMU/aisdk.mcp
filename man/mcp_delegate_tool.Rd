@@ -9,7 +9,8 @@ mcp_delegate_tool(
   agent,
   description,
   name = paste0("delegate_to_", agent),
-  max_result_chars = 2048L
+  max_result_chars = 2048L,
+  require_checked = FALSE
 )
 }
 \arguments{
@@ -22,6 +23,10 @@ mcp_delegate_tool(
 \item{name}{Local tool name.}
 
 \item{max_result_chars}{Reject responses exceeding this character limit.}
+
+\item{require_checked}{Require the server's configured check to have
+passed. Trust only a server whose check and access policy you know.
+The flag describes that check alone.}
 }
 \value{
 An aisdk Tool. Supply \code{task} and \code{request_id} to run it.

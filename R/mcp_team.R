@@ -21,6 +21,12 @@
 #' @param direct_tools Optional named list mapping worker IDs to one explicitly
 #'   permitted tool. A single successful call supplies the exact answer without
 #'   a second model call. The tool must return text safe for the caller.
+#' @param checks Named list of trusted local functions of `(task, result)`,
+#'   one per selected worker. Only complete, untruncated replies that pass
+#'   the configured check with TRUE are returned for that worker. Other
+#'   workers have `checked = FALSE`. An exact retry reuses the original
+#'   decision. Use a new request ID if the underlying evidence changes.
+#'   Keep checks read-only and never execute model output in a check.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -39,13 +45,18 @@
 mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                             max_tool_calls = 2L, max_tokens = 1024L, timeout = 60,
                             max_task_chars = 4096L, max_result_chars = 2048L,
-                            max_receipts = 256L, receipt_ttl = 600, direct_tools = list()) {
+                            max_receipts = 256L, receipt_ttl = 600, direct_tools = list(),
+                            checks = list()) {
   agents <- mcp_object(agents)
   allowed_tools <- mcp_object(allowed_tools)
   direct_tools <- mcp_object(direct_tools)
+  checks <- mcp_object(checks)
+  if (!all(vapply(checks, is.function, TRUE))) stop("Expected functions in checks")
   ids <- names(agents)
   if (!length(ids) || any(!grepl("^[A-Za-z0-9_-]{1,64}$", ids)) ||
-      !all(c(names(allowed_tools), names(direct_tools)) %in% ids)) stop("Expected named, known agents")
+      !all(c(names(allowed_tools), names(direct_tools), names(checks)) %in% ids)) {
+    stop("Expected named, known agents")
+  }
   for (n in list(max_turns, max_tokens, max_task_chars, max_result_chars, max_receipts)) {
     if (!mcp_count(n) || n < 1) stop("Expected positive integer delegation limits")
   }
@@ -116,7 +127,7 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
         task, allowed_tools[[agent]] %||% character(), max_turns = max_turns,
         max_tool_calls = max_tool_calls, max_tokens = max_tokens, timeout = timeout,
         direct_tool = direct_tools[[agent]])
-      mcp_team_receipt(res, agent, request_id, max_result_chars)
+      mcp_team_receipt(res, agent, request_id, max_result_chars, task, checks[[agent]])
     }, error = function(e) mcp_error_result("Worker execution failed"))
     entry$result
   }, "delegate_task", description = description, parameters = input)
@@ -128,15 +139,25 @@ mcp_count <- function(n) {
     n >= 0 && n <= .Machine$integer.max && n == floor(n)
 }
 
-mcp_team_receipt <- function(res, agent, request_id, limit) {
+mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check = NULL) {
   status <- res$task_state$status
   if (!isTRUE(status %in% c("completed", "blocked", "aborted_safety", "waiting_user",
                             "cancelled", "failed"))) status <- "failed"
   ok <- identical(status, "completed") && mcp_string(res$text) && nzchar(trimws(res$text))
   if (!ok && identical(status, "completed")) status <- "failed"
   answer <- if (ok) res$text else ""
-  receipt <- list(request_id = request_id, agent = agent, status = status,
-                  text = substr(answer, 1L, limit), truncated = nchar(answer) > limit,
+  truncated <- nchar(answer) > limit
+  checked <- FALSE
+  if (ok && !is.null(check)) {
+    checked <- !truncated && tryCatch(isTRUE(check(task, res)), error = function(e) FALSE)
+    if (!checked) {
+      ok <- FALSE
+      answer <- ""
+      status <- "blocked"
+    }
+  }
+  receipt <- list(request_id = request_id, agent = agent, status = status, checked = checked,
+                  text = substr(answer, 1L, limit), truncated = truncated,
                   model_calls = res$task_state$budget$model_calls,
                   tool_calls = res$task_state$budget$tool_calls_started,
                   total_tokens = res$usage$total_tokens)
@@ -156,11 +177,15 @@ mcp_team_receipt <- function(res, agent, request_id, limit) {
 #' @param description Local description of that worker's role.
 #' @param name Local tool name.
 #' @param max_result_chars Reject responses exceeding this character limit.
+#' @param require_checked Require the server's configured check to have
+#'   passed. Trust only a server whose check and access policy you know.
+#'   The flag describes that check alone.
 #' @return An aisdk Tool. Supply `task` and `request_id` to run it.
 #' @export
 mcp_delegate_tool <- function(client, agent, description, name = paste0("delegate_to_", agent),
-                              max_result_chars = 2048L) {
+                              max_result_chars = 2048L, require_checked = FALSE) {
   stopifnot(inherits(client, "McpClient"), mcp_nonempty(agent), mcp_nonempty(description),
+            identical(require_checked, TRUE) || identical(require_checked, FALSE),
             mcp_count(max_result_chars), max_result_chars > 0)
   owner <- Sys.getpid()
   tool(name, description,
@@ -175,6 +200,7 @@ mcp_delegate_tool <- function(client, agent, description, name = paste0("delegat
          if (!mcp_is_object(data) || !identical(result[["isError"]] %||% FALSE, FALSE) ||
              !identical(data[["agent"]], agent) || !identical(data[["request_id"]], request_id) ||
              !identical(data[["status"]], "completed") || !identical(data[["truncated"]], FALSE) ||
+             (require_checked && !identical(data[["checked"]], TRUE)) ||
              !mcp_nonempty(data[["text"]]) || nchar(data[["text"]]) > max_result_chars) {
            stop("Missing, incomplete or invalid delegation receipt")
          }

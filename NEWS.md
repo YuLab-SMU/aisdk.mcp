@@ -1,5 +1,7 @@
 # aisdk.mcp (development version)
 
+* Delegation can require host-side evidence checks before releasing a
+  result. Clients can reject unchecked receipts with `require_checked = TRUE`.
 * Added `mcp_team_server()` and `mcp_delegate_tool()` for scoped agent
   delegation, caller-specific retry receipts and bounded results. This
   requires an aisdk build with `Agent$run_isolated()`.

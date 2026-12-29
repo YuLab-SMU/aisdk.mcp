@@ -88,6 +88,15 @@ To grant a tool, set its `meta$delegatable = TRUE` and name it in
 without asking the model to rewrite it. Only do this for trusted, bounded
 output. R closures can access external state and are not an OS sandbox.
 
+If you can verify a result independently, register a trusted function with
+`checks = list(summary = verify_summary)`. It receives the original task and
+the isolated result. Only a single logical TRUE releases the complete text.
+A failed check, an exception or truncation withholds the answer. Set
+`require_checked = TRUE` on the corresponding `mcp_delegate_tool()` to reject
+unchecked receipts. Trust this flag only for a known server and a check whose
+scope you understand. It describes the evidence when the receipt was first
+issued. Give a revised task or dataset a new ID.
+
 ## Connect over HTTP
 
 For Streamable HTTP, replace the last line of `server.R` with

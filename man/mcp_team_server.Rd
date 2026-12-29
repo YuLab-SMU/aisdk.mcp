@@ -15,7 +15,8 @@ mcp_team_server(
   max_result_chars = 2048L,
   max_receipts = 256L,
   receipt_ttl = 600,
-  direct_tools = list()
+  direct_tools = list(),
+  checks = list()
 )
 }
 \arguments{
@@ -41,6 +42,13 @@ when full. Existing receipts remain available.}
 \item{direct_tools}{Optional named list mapping worker IDs to one explicitly
 permitted tool. A single successful call supplies the exact answer without
 a second model call. The tool must return text safe for the caller.}
+
+\item{checks}{Named list of trusted local functions of \verb{(task, result)},
+one per selected worker. Only complete, untruncated replies that pass
+the configured check with TRUE are returned for that worker. Other
+workers have \code{checked = FALSE}. An exact retry reuses the original
+decision. Use a new request ID if the underlying evidence changes.
+Keep checks read-only and never execute model output in a check.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.
