@@ -134,6 +134,23 @@ test_that("headers, timeout and protocol version reach the client", {
   expect_equal(msgs[[1]]$params$protocolVersion, "2024-11-05")
 })
 
+test_that("OLS uses its supported revision without relaxing explicit version pins", {
+  wire <- recording_transport("search")
+  ols <- function(msg) {
+    reply <- wire(msg)
+    if (msg$method == "initialize") reply$result$protocolVersion <- "2025-03-26"
+    reply
+  }
+  client <- create_mcp_http_client_for("ols", transport = ols)
+  on.exit(client$close(), add = TRUE)
+  expect_identical(sent_messages(wire)[[1]]$params$protocolVersion, "2025-03-26")
+  expect_identical(client$protocol_version, "2025-03-26")
+  expect_error(
+    create_mcp_http_client_for("ols", protocol_version = "2025-06-18", transport = ols),
+    "Incompatible MCP protocol version"
+  )
+})
+
 test_that("validation accepts any entry whose expected tool is present", {
   servers <- list_mcp_http_servers()
   for (db in servers$db) {

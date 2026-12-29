@@ -11,8 +11,8 @@ mcp_http_resolve(db)
 aliases registered in \code{mcp_http_server_aliases}.}
 }
 \value{
-The registry entry (a list with \code{url}, \code{title}, \code{maintainer},
-\code{media}, \code{tools}).
+A list with \code{db}, \code{url}, \code{title}, \code{maintainer}, \code{media}, \code{tools} and
+the default \code{protocol_version} for this endpoint.
 }
 \description{
 Resolve a Database Name to Its MCP Endpoint

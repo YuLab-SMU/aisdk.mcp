@@ -244,7 +244,10 @@ test_that("live: a public Streamable HTTP MCP server answers", {
   expect_true(all(c("get_database_info", "run_fastgpsa") %in% names))
 
   info <- client$call_tool_data("get_database_info")
-  expect_gt(info$datasets, 0)
+  # GPSAdb renamed the dataset count in its public metadata.
+  count <- info[["n_datasets"]] %||% info[["datasets"]]
+  expect_true(is.numeric(count))
+  expect_gt(count, 0)
 
   # unknown tools are JSON-RPC errors, unknown datasets are tool errors
   expect_error(client$call_tool("does_not_exist"), "MCP tool error")

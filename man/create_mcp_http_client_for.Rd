@@ -8,7 +8,7 @@ create_mcp_http_client_for(
   db,
   headers = list(),
   timeout = 120,
-  protocol_version = "2025-06-18",
+  protocol_version = NULL,
   validate_tools = TRUE,
   transport = NULL
 )
@@ -21,8 +21,9 @@ create_mcp_http_client_for(
 
 \item{timeout}{Seconds allowed per request.}
 
-\item{protocol_version}{Protocol version to request; the server echoes the
-version it will speak.}
+\item{protocol_version}{\code{NULL} uses the registry default for this server
+(2025-03-26 for OLS, 2025-06-18 otherwise). Supply a date to pin a
+revision or \code{"auto"} to try discovery first.}
 
 \item{validate_tools}{Check that the server still advertises the tool the
 registry expects for this database. Defaults to \code{TRUE}.}
@@ -32,8 +33,8 @@ response. Supplying one bypasses HTTP, which is how the test suite runs
 offline; leave \code{NULL} in normal use.}
 }
 \value{
-An \link{McpHttpClient}. The URL is \code{client$url}; the database name is
-recoverable with \code{\link[=mcp_http_server_name]{mcp_http_server_name()}}.
+An \link{McpHttpClient}. Use \code{\link[=mcp_http_server_name]{mcp_http_server_name()}} for its database
+name and \code{client$url} for its URL.
 }
 \description{
 One call instead of pasting an endpoint: the \code{db} name is looked up in the

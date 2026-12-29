@@ -46,6 +46,8 @@ mcp_http_server_table <- list(
     title = "EBI Ontology Lookup Service: biomedical ontologies",
     maintainer = "EMBL-EBI",
     media = "json",
+    # OLS selects this revision even when offered 2025-06-18.
+    protocol_version = "2025-03-26",
     tools = "search"
   ),
   gwas = list(
@@ -105,8 +107,8 @@ list_mcp_http_servers <- function() {
 #'
 #' @param db A single server name, matched case-insensitively and ignoring the
 #'   aliases registered in `mcp_http_server_aliases`.
-#' @return The registry entry (a list with `url`, `title`, `maintainer`,
-#'   `media`, `tools`).
+#' @return A list with `db`, `url`, `title`, `maintainer`, `media`, `tools` and
+#'   the default `protocol_version` for this endpoint.
 #' @keywords internal
 mcp_http_resolve <- function(db) {
   if (!is.character(db) || length(db) != 1L || is.na(db) || !nzchar(db)) {
@@ -138,6 +140,7 @@ mcp_http_resolve <- function(db) {
       class = "mcp_unknown_server_error"
     )
   }
+  entry$protocol_version <- entry$protocol_version %||% "2025-06-18"
   c(entry, list(db = key))
 }
 
@@ -158,15 +161,16 @@ mcp_http_resolve <- function(db) {
 #'   `"gwas"`. Case-insensitive; a few spellings (`"stringdb"`) are accepted.
 #' @param headers Named list of extra HTTP headers (auth, user agent, ...).
 #' @param timeout Seconds allowed per request.
-#' @param protocol_version Protocol version to request; the server echoes the
-#'   version it will speak.
+#' @param protocol_version `NULL` uses the registry default for this server
+#'   (2025-03-26 for OLS, 2025-06-18 otherwise). Supply a date to pin a
+#'   revision or `"auto"` to try discovery first.
 #' @param validate_tools Check that the server still advertises the tool the
 #'   registry expects for this database. Defaults to `TRUE`.
 #' @param transport Optional `function(message)` returning the parsed JSON-RPC
 #'   response. Supplying one bypasses HTTP, which is how the test suite runs
 #'   offline; leave `NULL` in normal use.
-#' @return An [McpHttpClient]. The URL is `client$url`; the database name is
-#'   recoverable with [mcp_http_server_name()].
+#' @return An [McpHttpClient]. Use [mcp_http_server_name()] for its database
+#'   name and `client$url` for its URL.
 #' @seealso [list_mcp_http_servers()], [mcp_http_server_name()],
 #'   [create_mcp_http_client()]
 #' @export
@@ -182,7 +186,7 @@ mcp_http_resolve <- function(db) {
 create_mcp_http_client_for <- function(db,
                                        headers = list(),
                                        timeout = 120,
-                                       protocol_version = "2025-06-18",
+                                       protocol_version = NULL,
                                        validate_tools = TRUE,
                                        transport = NULL) {
   entry <- mcp_http_resolve(db)
@@ -191,7 +195,7 @@ create_mcp_http_client_for <- function(db,
     entry$url,
     headers = headers,
     timeout = timeout,
-    protocol_version = protocol_version,
+    protocol_version = protocol_version %||% entry$protocol_version,
     transport = transport
   )
 
