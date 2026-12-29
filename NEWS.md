@@ -1,5 +1,10 @@
 # aisdk.mcp (development version)
 
+* Added `mcp_team_server()` and `mcp_delegate_tool()` for scoped agent
+  delegation, caller-specific retry receipts and bounded results. This
+  requires an aisdk build with `Agent$run_isolated()`.
+* MCP tool adapters remove the local R session environment from wire arguments
+  and default to no onward delegation.
 * Added Streamable HTTP clients and servers, OAuth authorization code flow,
   modern discovery and per-request metadata, multi-round input requests,
   and legacy session negotiation. Serving HTTP requires Node.js 18 or newer.

@@ -178,6 +178,23 @@ McpServer <- R6::R6Class("McpServer",
     #' @description Return the active client's declared capabilities.
     client_capabilities = function() private$current$caps,
 
+    #' @description Return an opaque key for caller-scoped tool state. Bound
+    #'   to the authenticated HTTP principal, the stdio connection or this
+    #'   server's embedded caller. NULL for anonymous HTTP or outside a call.
+    #'   Never use caller-supplied metadata as an identity.
+    client_scope = function() {
+      peer <- private$current$peer
+      if (is.null(peer)) return(NULL)
+      if (identical(peer, private$local) || isTRUE(peer$stdio)) {
+        if (is.null(peer$scope)) peer$scope <- mcp_random_id()
+        return(paste0("local-", peer$scope))
+      }
+      if (!mcp_nonempty(peer$principal)) return(NULL)
+      paste0("http-", as.character(openssl::sha256(
+        charToRaw(enc2utf8(peer$principal)), key = private$key
+      )))
+    },
+
     #' @description Collect client input. On modern peers the handler runs again
     #'   with authenticated continuation data. Do side effects only after all inputs.
     #' @param requests Named list of requests with method and params.

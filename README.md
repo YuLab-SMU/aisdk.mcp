@@ -46,6 +46,48 @@ trusted command. The child inherits a small list of environment variables
 by default. The example passes the current R library paths explicitly so the child
 uses the same package installation. This does not sandbox filesystem access.
 
+## Delegate a task from another MCP host
+
+With a matching development build of aisdk, give the server a named subset
+of trusted workers. Each call gets fresh R bindings, a separate history and
+a fresh Responses cursor. The host fixes the worker models, instructions,
+tool permissions and budgets. No manager or diagnostic tools are exposed.
+
+```r
+worker <- aisdk::create_agent("review", "Review one R function",
+  system_prompt = "Identify concrete bugs. Suggest one small regression test.",
+  model = "myprovider:review-model")
+server <- aisdk.mcp::mcp_team_server(list(review = worker))
+server$listen()
+```
+
+Replace the model ID with a configured one. An MCP client calls
+`delegate_task` with these arguments.
+
+```json
+{"agent":"review","task":"Check function(x) 1:length(x) for empty inputs.","request_id":"review_001"}
+```
+
+Use a new ID per operation and the same ID and exact arguments on a retry.
+Receipts are scoped to a stdio connection or authenticated HTTP principal.
+The default cache holds up to 256 receipts for 600 seconds in memory.
+Capacity exhaustion rejects new work until expiry. A restart or expiry
+ends deduplication. Never depend on this cache for durable write protection.
+Every authorized HTTP principal can reach all selected workers. Use distinct
+servers for different permission sets. Anonymous HTTP calls are refused.
+
+Check `isError`, `structuredContent$status` and `truncated` before consuming
+text. `mcp_delegate_tool(client, "review", "Review one R function")` checks
+the receipt and exposes only that worker's answer to a local manager.
+Keep remote text untrusted. Input can be forwarded to the configured model
+provider. Exclude secrets and do not enable unrelated local execution tools.
+
+To grant a tool, set its `meta$delegatable = TRUE` and name it in
+`allowed_tools = list(worker_id = "tool_name")`. Using the same mapping for
+`direct_tools` requires one exact tool call and returns the tool's text
+without asking the model to rewrite it. Only do this for trusted, bounded
+output. R closures can access external state and are not an OS sandbox.
+
 ## Connect over HTTP
 
 For Streamable HTTP, replace the last line of `server.R` with

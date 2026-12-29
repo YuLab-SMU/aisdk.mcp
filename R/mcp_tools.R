@@ -7,8 +7,11 @@ mcp_sdk_tools <- function(client, definitions) {
     schema <- structure(schema, class = c("z_schema", "z_object", "list"))
     tool(
       name = def$name, description = def$description %||% "",
-      parameters = schema, meta = list(mcp = def),
+      parameters = schema, meta = list(mcp = def, delegatable = FALSE),
       execute = function(args) {
+        # Tool$run adds a local R environment when used inside a session.
+        # It is never part of a remote tool's arguments.
+        args[[".envir"]] <- NULL
         result <- client$call_tool(def$name, args)
         if (isTRUE(result$isError)) {
           text <- vapply(result$content, function(x) x$text %||% "", character(1))

@@ -42,6 +42,7 @@ is separated from the protocol stream.
     \item \href{#method-McpServer-checkpoint}{\code{McpServer$checkpoint()}}
     \item \href{#method-McpServer-log_message}{\code{McpServer$log_message()}}
     \item \href{#method-McpServer-client_capabilities}{\code{McpServer$client_capabilities()}}
+    \item \href{#method-McpServer-client_scope}{\code{McpServer$client_scope()}}
     \item \href{#method-McpServer-request_input}{\code{McpServer$request_input()}}
     \item \href{#method-McpServer-listen}{\code{McpServer$listen()}}
     \item \href{#method-McpServer-listen_http}{\code{McpServer$listen_http()}}
@@ -314,6 +315,21 @@ a text \code{SKILL.md} with YAML name and description.}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpServer$client_capabilities()}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-client_scope"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-client_scope}{}}}
+\subsection{\code{McpServer$client_scope()}}{
+  Return an opaque key for caller-scoped tool state. Bound
+to the authenticated HTTP principal, the stdio connection or this
+server's embedded caller. NULL for anonymous HTTP or outside a call.
+Never use caller-supplied metadata as an identity.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$client_scope()}
     \if{html}{\out{</div>}}
   }
 }
