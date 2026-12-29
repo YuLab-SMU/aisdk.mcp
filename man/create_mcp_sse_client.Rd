@@ -2,15 +2,22 @@
 % Please edit documentation in R/mcp_sse.R
 \name{create_mcp_sse_client}
 \alias{create_mcp_sse_client}
-\title{Create MCP SSE Client}
+\title{Connect to a legacy HTTP + SSE endpoint}
 \usage{
-create_mcp_sse_client(url, headers = list())
+create_mcp_sse_client(url, headers = list(), timeout = 60, ...)
 }
 \arguments{
-\item{url}{The SSE endpoint URL}
+\item{url}{The single MCP endpoint, including any path.}
 
-\item{headers}{named list of headers (e.g. for auth)}
+\item{headers}{Named list of additional HTTP headers. Redirects are disabled.}
+
+\item{timeout}{Time limit for each request in seconds.}
+
+\item{...}{Optional client callbacks as in \code{\link[=create_mcp_client]{create_mcp_client()}}.}
+}
+\value{
+A connected \link{McpSseClient}.
 }
 \description{
-Create MCP SSE Client
+Connect to a legacy HTTP + SSE endpoint
 }

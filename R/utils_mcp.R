@@ -84,7 +84,8 @@ JSONRPC_INTERNAL_ERROR <- -32603L
 #' @return A JSON string
 #' @keywords internal
 mcp_serialize <- function(msg) {
-  jsonlite::toJSON(msg, auto_unbox = TRUE, null = "null")
+  jsonlite::toJSON(msg, auto_unbox = TRUE, null = "null", na = "null",
+                   digits = I(17), dataframe = "rows", POSIXt = "ISO8601")
 }
 
 #' Deserialize a JSON-RPC message from MCP transport
@@ -93,7 +94,7 @@ mcp_serialize <- function(msg) {
 #' @keywords internal
 mcp_deserialize <- function(json_str) {
   tryCatch(
-    jsonlite::fromJSON(json_str, simplifyVector = FALSE),
+    jsonlite::parse_json(json_str, simplifyVector = FALSE),
     error = function(e) NULL
   )
 }
@@ -101,17 +102,18 @@ mcp_deserialize <- function(json_str) {
 #' Create MCP initialize request
 #' @param client_info List with name and version
 #' @param capabilities Client capabilities
+#' @param version,protocol_version Handshake protocol revision.
 #' @param id Request ID
 #' @return A JSON-RPC request for initialize
 #' @keywords internal
-mcp_initialize_request <- function(client_info, capabilities = structure(list(), names = character(0)), id = 1L,
-                                  protocol_version = "2024-11-05") {
+mcp_initialize_request <- function(client_info, capabilities = mcp_object(), id = 1L,
+                                   version = mcp_legacy_versions[[1L]], protocol_version = version) {
   jsonrpc_request(
     method = "initialize",
     params = list(
       protocolVersion = protocol_version,
       clientInfo = client_info,
-      capabilities = capabilities
+      capabilities = mcp_object(capabilities)
     ),
     id = id
   )
@@ -138,18 +140,12 @@ mcp_tools_list_request <- function(id) {
 #' @param id Request ID
 #' @return A JSON-RPC request
 #' @keywords internal
-mcp_tools_call_request <- function(tool_name, arguments = structure(list(), names = character(0)), id) {
-  # An unnamed empty list serializes as `[]`, but `arguments` must be a JSON
-  # object (`{}`): strict servers reject `[]` for a tool that takes no
-  # arguments ("cannot unmarshal array into Go value of type ...").
-  if (length(arguments) == 0) {
-    arguments <- structure(list(), names = character(0))
-  }
+mcp_tools_call_request <- function(tool_name, arguments = mcp_object(), id) {
   jsonrpc_request(
     method = "tools/call",
     params = list(
       name = tool_name,
-      arguments = arguments
+      arguments = mcp_object(arguments)
     ),
     id = id
   )
@@ -190,18 +186,16 @@ mcp_prompts_list_request <- function(id) {
 #' @param id Request ID
 #' @return A JSON-RPC request
 #' @keywords internal
-mcp_prompts_get_request <- function(name, arguments = structure(list(), names = character(0)), id) {
+mcp_prompts_get_request <- function(name, arguments = mcp_object(), id) {
   jsonrpc_request(
     method = "prompts/get",
     params = list(
       name = name,
-      arguments = arguments
+      arguments = mcp_object(arguments)
     ),
     id = id
   )
 }
-
-# --- Tool result helpers ---
 
 #' Extract the payload of an MCP tool result
 #'
@@ -226,7 +220,7 @@ mcp_tool_payload <- function(result) {
   txt <- paste(texts[nzchar(texts)], collapse = "\n")
   if (!nzchar(txt)) return(list())
   tryCatch(
-    jsonlite::fromJSON(txt, simplifyVector = FALSE),
+    jsonlite::parse_json(txt, simplifyVector = FALSE),
     error = function(e) list(text = txt)
   )
 }

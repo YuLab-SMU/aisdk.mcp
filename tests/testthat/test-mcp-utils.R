@@ -78,7 +78,7 @@ test_that("mcp_initialize_request creates proper format", {
   )
   
   expect_equal(req$method, "initialize")
-  expect_equal(req$params$protocolVersion, "2024-11-05")
+  expect_equal(req$params$protocolVersion, "2025-11-25")
   expect_equal(req$params$clientInfo$name, "test-client")
   expect_equal(req$id, 1L)
 })

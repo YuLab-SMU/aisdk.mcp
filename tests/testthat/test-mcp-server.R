@@ -131,7 +131,7 @@ test_that("McpServer handles unknown tool", {
   resp <- server$process_message(req)
   
   expect_equal(resp$id, 5)
-  expect_equal(resp$error$code, -32603)  # Internal error
+  expect_equal(resp$error$code, -32602)  # Unknown tool name
   expect_true(grepl("Unknown tool", resp$error$message))
 })
 

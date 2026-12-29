@@ -6,7 +6,7 @@
 \alias{aisdk.mcp-package}
 \title{aisdk.mcp: Model Context Protocol (MCP) Client and Server for 'aisdk'}
 \description{
-Model Context Protocol ('MCP') support for the 'aisdk' toolkit: a client for connecting to and using tools from local (stdio) or remote ('SSE') MCP servers, a server for exposing R functions as MCP tools, and discovery helpers. Lets 'aisdk' agents interoperate with the wider MCP ecosystem.
+Model Context Protocol ('MCP') support for the 'aisdk' toolkit: a client for connecting to and using tools from local (stdio) or remote ('Streamable HTTP' or legacy 'SSE') MCP servers, a server for exposing R tools, resources and prompts, and discovery and routing helpers. Lets 'aisdk' agents interoperate with the wider MCP ecosystem.
 }
 \seealso{
 Useful links:

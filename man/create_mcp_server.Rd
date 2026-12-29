@@ -2,41 +2,36 @@
 % Please edit documentation in R/mcp_server.R
 \name{create_mcp_server}
 \alias{create_mcp_server}
-\title{Create an MCP Server}
+\title{Create an MCP server}
 \usage{
-create_mcp_server(name = "r-mcp-server", version = "0.1.0")
+create_mcp_server(
+  name = "r-mcp-server",
+  version = "0.1.0",
+  page_size = Inf,
+  ttl_ms = 0,
+  instructions = NULL
+)
 }
 \arguments{
-\item{name}{Server name}
+\item{name}{Server name.}
 
-\item{version}{Server version}
+\item{version}{Server implementation version.}
+
+\item{page_size}{Maximum number of entries per list response.}
+
+\item{ttl_ms}{Freshness hint in milliseconds for cacheable modern responses.}
+
+\item{instructions}{Optional usage instructions for clients.}
 }
 \value{
-An McpServer object
+An \link{McpServer}.
 }
 \description{
-Convenience function to create an MCP server.
+Create an MCP server
 }
 \examples{
-\donttest{
-if (interactive()) {
-# Create a server with a custom tool
-server <- create_mcp_server("my-r-server")
-
-# Add a tool
-server$add_tool(tool(
-  name = "calculate",
-  description = "Perform a calculation",
-  parameters = z_object(
-    expression = z_string(description = "R expression to evaluate")
-  ),
-  execute = function(args) {
-    eval(parse(text = args$expression))
-  }
-))
-
-# Start listening (blocking)
-server$listen()
-}
-}
+server <- create_mcp_server("calculator")
+numbers <- aisdk::z_object(x = aisdk::z_number(),
+                           y = aisdk::z_number())
+server$add_tool(function(x, y) x + y, "add", parameters = numbers)
 }

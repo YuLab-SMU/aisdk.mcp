@@ -4,11 +4,7 @@
 \alias{mcp_prompts_get_request}
 \title{Create MCP prompts/get request}
 \usage{
-mcp_prompts_get_request(
-  name,
-  arguments = structure(list(), names = character(0)),
-  id
-)
+mcp_prompts_get_request(name, arguments = mcp_object(), id)
 }
 \arguments{
 \item{name}{The prompt name}

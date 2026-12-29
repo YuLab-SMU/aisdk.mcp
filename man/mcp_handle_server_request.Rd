@@ -10,16 +10,14 @@ mcp_handle_server_request(msg, sampling_handler = NULL)
 \item{msg}{The deserialized JSON-RPC request from the server.}
 
 \item{sampling_handler}{Optional \verb{function(params)} returning a
-CreateMessageResult; \code{NULL} if the client did not register one.}
+CreateMessageResult, or \code{NULL} if no handler is registered.}
 }
 \value{
 A JSON-RPC response list (never signals; handler errors become a
 JSON-RPC internal error so the server always gets a reply).
 }
 \description{
-A client must answer certain server->client requests. This turns one such
-request into the JSON-RPC response to send back: \code{ping} (liveness),
-\code{sampling/createMessage} (routed to \code{sampling_handler}), and a
-method-not-found error for anything else.
+Replies to ping and sampling requests with a JSON-RPC response.
+Other methods receive a method-not-found error.
 }
 \keyword{internal}

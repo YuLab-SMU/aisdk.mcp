@@ -1,0 +1,11 @@
+{
+  "name": "aisdk-mcp-integration",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@modelcontextprotocol/conformance": "0.2.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

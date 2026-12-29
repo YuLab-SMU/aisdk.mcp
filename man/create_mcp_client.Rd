@@ -2,59 +2,53 @@
 % Please edit documentation in R/mcp_client.R
 \name{create_mcp_client}
 \alias{create_mcp_client}
-\title{Create an MCP Client}
+\title{Connect to a local MCP server over stdio}
 \usage{
 create_mcp_client(
   command,
   args = character(),
   env = NULL,
   sampling_handler = NULL,
-  inherit_env = FALSE
+  inherit_env = FALSE,
+  protocol_version = "auto",
+  timeout = 60,
+  elicitation_handler = NULL,
+  roots_handler = NULL,
+  on_notification = NULL,
+  on_progress = NULL
 )
 }
 \arguments{
-\item{command}{The command to run the MCP server}
+\item{command}{Executable to start. Only run trusted programs.}
 
-\item{args}{Command arguments}
+\item{args}{Character vector of command arguments.}
 
-\item{env}{Environment variables}
+\item{env}{Explicit environment overrides, as a named character vector.}
 
-\item{sampling_handler}{Optional \verb{function(params)} answering server
-\code{sampling/createMessage} requests; see \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}}. When set,
-the client advertises the \code{sampling} capability.}
+\item{sampling_handler}{Optional \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}} or custom callback.}
 
-\item{inherit_env}{Logical. By default (\code{FALSE}) the spawned server does NOT
-inherit this session's environment (so your model API keys stay private) —
-only non-secret system variables plus \code{env}. Set \code{TRUE} to inherit the
-parent environment with credentials stripped, for a trusted server.}
+\item{inherit_env}{Use the parent environment with known credentials stripped.
+The default passes a minimal allowlist and \code{env}.}
+
+\item{protocol_version}{\code{"auto"} probes for modern MCP and falls back to the
+initialize handshake. A dated revision pins the protocol.}
+
+\item{timeout}{Time limit for each request in seconds.}
+
+\item{elicitation_handler}{Optional function taking elicitation parameters
+and returning a list with \code{action} and optionally \code{content}. Obtain user
+approval before accepting any request.}
+
+\item{roots_handler}{Optional function taking request parameters and returning
+a named list with \code{roots}. Only include paths approved by the user.}
+
+\item{on_notification}{Optional callback receiving a notification message.}
+
+\item{on_progress}{Optional callback receiving progress parameters.}
 }
 \value{
-An McpClient object
+A connected \link{McpClient}. Call its \code{close()} method after use.
 }
 \description{
-Convenience function to create and connect to an MCP server.
-}
-\examples{
-\donttest{
-if (interactive()) {
-  # Connect to GitHub MCP server
-  client <- create_mcp_client(
-    "npx",
-    c("-y", "@modelcontextprotocol/server-github"),
-    env = c(GITHUB_PERSONAL_ACCESS_TOKEN = Sys.getenv("GITHUB_TOKEN"))
-  )
-
-  # List available tools
-  tools <- client$list_tools()
-
-  # Use tools with generate_text
-  result <- generate_text(
-    model = "openai:gpt-4o",
-    prompt = "List my GitHub repos",
-    tools = client$as_sdk_tools()
-  )
-
-  client$close()
-}
-}
+Connect to a local MCP server over stdio
 }

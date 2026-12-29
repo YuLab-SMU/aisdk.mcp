@@ -1,3 +1,39 @@
+# aisdk.mcp (development version)
+
+* Added Streamable HTTP clients and servers, OAuth authorization code flow,
+  modern discovery and per-request metadata, multi-round input requests,
+  and legacy session negotiation. Serving HTTP requires Node.js 18 or newer.
+* Fixed stdio on Rscript, legacy SSE delivery, empty JSON objects, numeric
+  precision, request matching, pagination and routing of duplicate tool names.
+* Added R function tools, JSON Schema validation, structured and media
+  results, prompts, templates, completions, subscriptions, progress and
+  cooperative cancellation.
+* The aisdk adapter now reports tool errors as `mcp_tool_error` conditions
+  and retains rich results. Unknown tool names return JSON-RPC error -32602.
+* Added Tasks with background workers, polling, partial input, cancellation
+  and status subscriptions. Added Skills with paginated directory reads,
+  on-demand file access and manifest verification.
+* Added OAuth client credentials, federated workload JWTs, enterprise ID-JAG
+  exchange, DPoP proofs and nonce handling. A single-resource authorization
+  server supports public clients with PKCE and host-managed consent.
+* Added official client, server and authorization server conformance fixtures
+  and interoperability checks with the Python and TypeScript SDKs. The
+  runner verifies extensions, unscored scenarios and every applicable revision.
+* Added session-bound SSE polling for selected tools on 2025-11-25 servers
+  and fixed cleanup of closed sessions and disconnected streams.
+* A local (stdio) MCP server no longer inherits
+  this R session's full environment. Previously `McpClient` started the server
+  with every environment variable — including `OPENAI_API_KEY`,
+  `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, etc. — exposing your model keys to a
+  third-party process. By default the server now receives only a minimal set of
+  non-secret system variables plus whatever you pass in `env`. Share exactly
+  what a server needs via `env`, or pass `inherit_env = TRUE`
+  (`create_mcp_client()` / `McpClient$new()`) to inherit the parent environment
+  with recognised credentials still stripped.
+* Added MCP sampling. Register `sampling_handler` (see
+  `mcp_sampling_handler()`) so a server can ask the client to run a generation
+  on its behalf without holding API keys.
+
 # aisdk.mcp 0.1.4
 
 * `McpServer$listen()` reads the process standard input. It read `stdin()`,

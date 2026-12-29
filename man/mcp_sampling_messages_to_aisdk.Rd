@@ -13,8 +13,7 @@ mcp_sampling_messages_to_aisdk(mcp_messages)
 A list of aisdk messages.
 }
 \description{
-MCP messages are \verb{\{role, content: \{type: "text", text\}\}}; aisdk wants
-\verb{\{role, content\}}. Non-text content blocks are best-effort flattened to their
-text (or dropped when they carry none).
+Converts single text blocks or lists of text blocks into role and text
+pairs. Blocks without text are omitted.
 }
 \keyword{internal}

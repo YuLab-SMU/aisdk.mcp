@@ -2,19 +2,19 @@
 % Please edit documentation in R/mcp_discovery.R
 \name{mcp_discover}
 \alias{mcp_discover}
-\title{Distributed MCP Ecosystem}
+\title{Discover MCP servers}
 \usage{
 mcp_discover(registry_url = NULL)
 }
 \arguments{
-\item{registry_url}{Optional URL for remote skill registry.}
+\item{registry_url}{Optional URL for remote MCP registry.}
 }
 \value{
 An McpDiscovery object.
 }
 \description{
 Service discovery and dynamic composition for MCP (Model Context Protocol)
-servers. Implements mDNS/DNS-SD discovery, skill negotiation, and
+servers. Supports the MCP Registry, mDNS/DNS-SD discovery and
 hot-swapping of tools at runtime.
 
 Factory function to create an MCP discovery instance.

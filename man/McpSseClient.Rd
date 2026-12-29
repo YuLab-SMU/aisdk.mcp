@@ -2,11 +2,9 @@
 % Please edit documentation in R/mcp_sse.R
 \name{McpSseClient}
 \alias{McpSseClient}
-\title{MCP SSE Client}
+\title{Legacy HTTP + SSE client}
 \description{
-Connect to an MCP server via Server-Sent Events (SSE).
-
-Manages connection to a remote MCP server via SSE transport.
+For new endpoints use \code{\link[=create_mcp_http_client]{create_mcp_http_client()}}.
 }
 \section{Super class}{
 \code{\link[aisdk.mcp:McpClient]{McpClient}} -> \code{McpSseClient}
@@ -14,9 +12,9 @@ Manages connection to a remote MCP server via SSE transport.
 \section{Public fields}{
   \if{html}{\out{<div class="r6-fields">}}
   \describe{
-    \item{\code{endpoint}}{The POST endpoint for sending messages (received from SSE init)}
+    \item{\code{endpoint}}{Same-origin POST endpoint received on the SSE stream.}
 
-    \item{\code{auth_headers}}{Authentication headers}
+    \item{\code{auth_headers}}{Headers supplied to the constructor.}
   }
   \if{html}{\out{</div>}}
 }
@@ -32,35 +30,51 @@ Manages connection to a remote MCP server via SSE transport.
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="as_sdk_tools"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-as_sdk_tools'><code>McpClient$as_sdk_tools()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="call_tool"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-call_tool'><code>McpClient$call_tool()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="call_tool_data"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-call_tool_data'><code>McpClient$call_tool_data()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="cancel"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-cancel'><code>McpClient$cancel()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="cancel_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-cancel_task'><code>McpClient$cancel_task()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="close"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-close'><code>McpClient$close()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="complete"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-complete'><code>McpClient$complete()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="discover"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-discover'><code>McpClient$discover()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_prompt"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_prompt'><code>McpClient$get_prompt()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_skill"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_skill'><code>McpClient$get_skill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_task'><code>McpClient$get_task()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="is_alive"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-is_alive'><code>McpClient$is_alive()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_prompts"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_prompts'><code>McpClient$list_prompts()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_resource_templates"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_resource_templates'><code>McpClient$list_resource_templates()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_resources"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_resources'><code>McpClient$list_resources()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_skills"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_skills'><code>McpClient$list_skills()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_tools"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_tools'><code>McpClient$list_tools()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="poll"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-poll'><code>McpClient$poll()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_directory"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_directory'><code>McpClient$read_directory()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_resource"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_resource'><code>McpClient$read_resource()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_skill"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_skill'><code>McpClient$read_skill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="request"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-request'><code>McpClient$request()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="start_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-start_task'><code>McpClient$start_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="subscribe"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-subscribe'><code>McpClient$subscribe()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="unsubscribe"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-unsubscribe'><code>McpClient$unsubscribe()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="update_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-update_task'><code>McpClient$update_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="wait_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-wait_task'><code>McpClient$wait_task()</code></a></span></li>
 </ul>
 </details>}}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-McpSseClient-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-McpSseClient-initialize}{}}}
 \subsection{\code{McpSseClient$new()}}{
-  Create a new MCP SSE Client
+  Open a persistent SSE stream and negotiate the legacy protocol.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpSseClient$new(url, headers = list())}
+    \preformatted{McpSseClient$new(url, headers = list(), timeout = 60, ...)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{url}}{The SSE endpoint URL}
-      \item{\code{headers}}{named list of headers (e.g. for auth)}
+      \item{\code{url}}{Legacy SSE endpoint.}
+      \item{\code{headers}}{Named list of additional HTTP headers.}
+      \item{\code{timeout}}{Time limit in seconds.}
+      \item{\code{...}}{Optional client callbacks as in \code{\link[=create_mcp_client]{create_mcp_client()}}.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A new McpSseClient object
   }
 }
 

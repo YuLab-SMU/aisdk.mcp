@@ -2,25 +2,11 @@
 % Please edit documentation in R/mcp_http.R
 \name{McpHttpClient}
 \alias{McpHttpClient}
-\title{MCP Streamable HTTP Client}
+\title{MCP Streamable HTTP client}
 \description{
-Connect to a remote MCP server over the Streamable HTTP transport
-(MCP 2025-06-18): a single endpoint that answers JSON-RPC \code{POST}s directly.
-
-This is the transport most public MCP servers expose today (GPSAdb, and most
-hosted tool servers). It is \emph{not} the same as \link{McpSseClient}, which speaks the
-legacy 2024-11-05 HTTP+SSE transport (a long-lived \code{GET} stream announcing a
-separate \code{POST} endpoint).
-
-\code{McpHttpClient} inherits \link{McpClient}, so \code{list_tools()}, \code{call_tool()},
-\code{call_tool_data()}, \code{list_resources()}, \code{list_prompts()}, \code{get_prompt()} and
-\code{as_sdk_tools()} behave exactly as they do for a local (stdio) server — only
-the transport differs. There is no child process and therefore no \verb{$process}.
-
-Server-initiated requests (\code{sampling/createMessage}, \code{roots/list}) are not
-supported: the 2025-06-18 transport delivers those on the optional \code{GET} SSE
-stream, which many servers (including those that answer \code{GET} with 405) do
-not offer. A \code{sampling_handler} is therefore neither used nor advertised.
+Shares dispatch, validation and tool methods with \link{McpClient}. Supports
+single-endpoint JSON and streaming responses. For a legacy two-endpoint
+service see \link{McpSseClient}.
 }
 \section{Super class}{
 \code{\link[aisdk.mcp:McpClient]{McpClient}} -> \code{McpHttpClient}
@@ -30,21 +16,16 @@ not offer. A \code{sampling_handler} is therefore neither used nor advertised.
   \describe{
     \item{\code{url}}{The MCP endpoint URL.}
 
-    \item{\code{headers}}{Extra HTTP headers (auth, user agent, ...).}
+    \item{\code{headers}}{Extra HTTP headers.}
+  }
+  \if{html}{\out{</div>}}
+}
+\section{Active bindings}{
+  \if{html}{\out{<div class="r6-active-bindings">}}
+  \describe{
+    \item{\code{session_id}}{Session identifier issued by a stateful server.}
 
-    \item{\code{timeout}}{Seconds allowed per request.}
-
-    \item{\code{protocol_version}}{Protocol version requested at handshake; the
-server echoes the version it will speak.}
-
-    \item{\code{session_id}}{Session id issued by a stateful server
-(\code{Mcp-Session-Id} header), echoed back on later requests. \code{NULL} for
-stateless servers.}
-
-    \item{\code{instructions}}{Free-text usage instructions sent by the server
-(optional capability).}
-
-    \item{\code{closed}}{Whether \code{\link[=close]{close()}} has been called.}
+    \item{\code{closed}}{Whether this client has been closed.}
   }
   \if{html}{\out{</div>}}
 }
@@ -52,8 +33,6 @@ stateless servers.}
 \subsection{Public methods}{
   \itemize{
     \item \href{#method-McpHttpClient-initialize}{\code{McpHttpClient$new()}}
-    \item \href{#method-McpHttpClient-is_alive}{\code{McpHttpClient$is_alive()}}
-    \item \href{#method-McpHttpClient-close}{\code{McpHttpClient$close()}}
     \item \href{#method-McpHttpClient-clone}{\code{McpHttpClient$clone()}}
   }
 }
@@ -62,76 +41,62 @@ stateless servers.}
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="as_sdk_tools"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-as_sdk_tools'><code>McpClient$as_sdk_tools()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="call_tool"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-call_tool'><code>McpClient$call_tool()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="call_tool_data"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-call_tool_data'><code>McpClient$call_tool_data()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="cancel"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-cancel'><code>McpClient$cancel()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="cancel_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-cancel_task'><code>McpClient$cancel_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="close"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-close'><code>McpClient$close()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="complete"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-complete'><code>McpClient$complete()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="discover"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-discover'><code>McpClient$discover()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_prompt"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_prompt'><code>McpClient$get_prompt()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_skill"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_skill'><code>McpClient$get_skill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="get_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-get_task'><code>McpClient$get_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="is_alive"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-is_alive'><code>McpClient$is_alive()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_prompts"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_prompts'><code>McpClient$list_prompts()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_resource_templates"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_resource_templates'><code>McpClient$list_resource_templates()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_resources"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_resources'><code>McpClient$list_resources()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_skills"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_skills'><code>McpClient$list_skills()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="list_tools"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-list_tools'><code>McpClient$list_tools()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="poll"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-poll'><code>McpClient$poll()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_directory"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_directory'><code>McpClient$read_directory()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_resource"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_resource'><code>McpClient$read_resource()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="read_skill"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-read_skill'><code>McpClient$read_skill()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="request"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-request'><code>McpClient$request()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="start_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-start_task'><code>McpClient$start_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="subscribe"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-subscribe'><code>McpClient$subscribe()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="unsubscribe"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-unsubscribe'><code>McpClient$unsubscribe()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="update_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-update_task'><code>McpClient$update_task()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="aisdk.mcp" data-topic="McpClient" data-id="wait_task"><a href='../../aisdk.mcp/html/McpClient.html#method-McpClient-wait_task'><code>McpClient$wait_task()</code></a></span></li>
 </ul>
 </details>}}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-McpHttpClient-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-McpHttpClient-initialize}{}}}
 \subsection{\code{McpHttpClient$new()}}{
-  Connect to a remote MCP server over Streamable HTTP.
+  Open a Streamable HTTP connection.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpHttpClient$new(
   url,
   headers = list(),
   timeout = 120,
-  protocol_version = "2025-06-18",
-  transport = NULL
+  protocol_version = "auto",
+  transport = NULL,
+  oauth = NULL,
+  ...
 )}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{url}}{The MCP endpoint, e.g. \code{"https://gpsadb.gzdlab.com/mcp"}.}
-      \item{\code{headers}}{Named list of extra HTTP headers.}
-      \item{\code{timeout}}{Seconds allowed per request.}
-      \item{\code{protocol_version}}{Protocol version to request.}
-      \item{\code{transport}}{Optional \verb{function(message)} returning the parsed
-JSON-RPC response (or \code{NULL} for notifications). Supplying one bypasses
-HTTP entirely — this is how the test suite exercises the client without
-touching the network. Leave \code{NULL} in normal use.}
+      \item{\code{url}}{Endpoint URL.}
+      \item{\code{headers}}{Extra HTTP headers.}
+      \item{\code{timeout}}{Time limit in seconds.}
+      \item{\code{protocol_version}}{Dated revision or \code{"auto"} for discovery.}
+      \item{\code{transport}}{Optional function of a single JSON-RPC message.}
+      \item{\code{oauth}}{Optional \code{\link[=mcp_oauth]{mcp_oauth()}} configuration.}
+      \item{\code{...}}{Client callbacks as in \code{\link[=create_mcp_client]{create_mcp_client()}}.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A new McpHttpClient object.
-  }
-}
-
-\if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-McpHttpClient-is_alive"></a>}}
-\if{latex}{\out{\hypertarget{method-McpHttpClient-is_alive}{}}}
-\subsection{\code{McpHttpClient$is_alive()}}{
-  An HTTP client is alive until it is closed.
-  \subsection{Usage}{
-    \if{html}{\out{<div class="r">}}
-    \preformatted{McpHttpClient$is_alive()}
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    \code{TRUE} while the client is usable.
-  }
-}
-
-\if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-McpHttpClient-close"></a>}}
-\if{latex}{\out{\hypertarget{method-McpHttpClient-close}{}}}
-\subsection{\code{McpHttpClient$close()}}{
-  Close the client. For this transport that only marks it unusable; the
-server holds no session to tear down (a stateful server expires it).
-  \subsection{Usage}{
-    \if{html}{\out{<div class="r">}}
-    \preformatted{McpHttpClient$close()}
-    \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    Self, invisibly.
   }
 }
 

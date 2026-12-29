@@ -6,9 +6,10 @@
 \usage{
 mcp_initialize_request(
   client_info,
-  capabilities = structure(list(), names = character(0)),
+  capabilities = mcp_object(),
   id = 1L,
-  protocol_version = "2024-11-05"
+  version = mcp_legacy_versions[[1L]],
+  protocol_version = version
 )
 }
 \arguments{
@@ -17,6 +18,8 @@ mcp_initialize_request(
 \item{capabilities}{Client capabilities}
 
 \item{id}{Request ID}
+
+\item{version, protocol_version}{Handshake protocol revision.}
 }
 \value{
 A JSON-RPC request for initialize

@@ -29,6 +29,7 @@ skill negotiation.
     \item \href{#method-McpRouter-list_tools}{\code{McpRouter$list_tools()}}
     \item \href{#method-McpRouter-call_tool}{\code{McpRouter$call_tool()}}
     \item \href{#method-McpRouter-as_sdk_tools}{\code{McpRouter$as_sdk_tools()}}
+    \item \href{#method-McpRouter-refresh}{\code{McpRouter$refresh()}}
     \item \href{#method-McpRouter-negotiate}{\code{McpRouter$negotiate()}}
     \item \href{#method-McpRouter-status}{\code{McpRouter$status()}}
     \item \href{#method-McpRouter-close}{\code{McpRouter$close()}}
@@ -86,7 +87,8 @@ skill negotiation.
   command,
   args = character(),
   env = NULL,
-  inherit_env = FALSE
+  inherit_env = FALSE,
+  ...
 )}
     \if{html}{\out{</div>}}
   }
@@ -99,6 +101,7 @@ skill negotiation.
       \item{\code{env}}{Environment variables.}
       \item{\code{inherit_env}}{Logical. Passed to \link{McpClient}; \code{FALSE} (default) keeps
 this session's secrets out of the spawned server's environment.}
+      \item{\code{...}}{Other options for \code{\link[=create_mcp_client]{create_mcp_client()}}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -179,6 +182,18 @@ this session's secrets out of the spawned server's environment.}
   }
   \subsection{Returns}{
     A list of Tool objects.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpRouter-refresh"></a>}}
+\if{latex}{\out{\hypertarget{method-McpRouter-refresh}{}}}
+\subsection{\code{McpRouter$refresh()}}{
+  Refresh the routing table after a tools/list_changed notification.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpRouter$refresh()}
+    \if{html}{\out{</div>}}
   }
 }
 

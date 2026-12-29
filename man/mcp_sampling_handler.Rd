@@ -7,8 +7,7 @@
 mcp_sampling_handler(model = NULL, ...)
 }
 \arguments{
-\item{model}{An aisdk model object or id string used to answer sampling
-requests (e.g. \code{"anthropic:claude-sonnet-5"}).}
+\item{model}{An aisdk model object or model id.}
 
 \item{...}{Extra arguments forwarded to \code{\link[aisdk:generate_text]{aisdk::generate_text()}} on every
 sampling call (e.g. \code{temperature}).}
@@ -17,9 +16,8 @@ sampling call (e.g. \code{temperature}).}
 A function of one argument (the request params).
 }
 \description{
-Returns a \verb{function(params)} suitable as an \link{McpClient}'s \code{sampling_handler}:
-it converts an incoming \code{sampling/createMessage} request into an aisdk
-\code{\link[aisdk:generate_text]{aisdk::generate_text()}} call and formats the reply as an MCP
-\code{CreateMessageResult}. The server's \code{modelPreferences} are advisory — the
-\code{model} you pass here is authoritative, which keeps API keys on the client.
+Use the returned function as the sampling handler of a trusted MCP client.
+It calls \code{\link[aisdk:generate_text]{aisdk::generate_text()}} with the local model. The server can
+suggest generation settings. Explicit local settings take precedence.
+The built-in adapter handles text. Use a custom handler for media.
 }

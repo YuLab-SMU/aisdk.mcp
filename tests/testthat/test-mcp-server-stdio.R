@@ -125,7 +125,7 @@ test_that("the server answers with the protocol version the client asked for, wh
   expect_equal(ask("2025-06-18"), "2025-06-18")
   expect_equal(ask("2024-11-05"), "2024-11-05")
   # An unknown revision gets the newest one this server speaks.
-  expect_equal(ask("2099-01-01"), "2025-06-18")
+  expect_equal(ask("2099-01-01"), "2025-11-25")
 })
 
 test_that("a tool's character vector comes back as one text, not a deparsed list", {
@@ -134,6 +134,6 @@ test_that("a tool's character vector comes back as one text, not a deparsed list
     parameters = z_object(x = z_string(description = "unused")),
     execute = function(args) c("first", "second")))
   resp <- server$process_message(
-    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lines","arguments":{}}}')
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lines","arguments":{"x":"unused"}}}')
   expect_equal(resp$result$content[[1]]$text, "first\nsecond")
 })

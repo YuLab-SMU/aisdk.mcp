@@ -1,0 +1,40 @@
+name: MCP interoperability
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+          extra-packages: |
+            any::jose
+            any::httpuv
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/conformance/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test clients and runner
+        run: |
+          python3 -m pip install -r tools/conformance/requirements.txt
+          npm ci --ignore-scripts --prefix tools/conformance
+          R CMD INSTALL .
+      - name: Verify MCP transports, protocol revisions and all official extensions
+        run: bash tools/conformance/run.sh

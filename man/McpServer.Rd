@@ -2,22 +2,28 @@
 % Please edit documentation in R/mcp_server.R
 \name{McpServer}
 \alias{McpServer}
-\title{MCP Server}
+\title{MCP server}
 \description{
-Expose R functions as MCP tools to external clients.
-
-Serves R tools and resources via MCP protocol over stdio.
+Register tools, resources and prompts, then call \code{listen()} or \code{listen_http()}.
+Only expose operations and data appropriate for the caller. Callback output
+is separated from the protocol stream.
 }
 \section{Public fields}{
   \if{html}{\out{<div class="r6-fields">}}
   \describe{
-    \item{\code{name}}{Server name}
+    \item{\code{name}}{Server name.}
 
-    \item{\code{version}}{Server version}
+    \item{\code{version}}{Server version.}
 
-    \item{\code{tools}}{Registered tools}
+    \item{\code{tools}}{Registered aisdk tools.}
 
-    \item{\code{resources}}{Registered resources}
+    \item{\code{resources}}{Registered resources.}
+
+    \item{\code{prompts}}{Registered prompts.}
+
+    \item{\code{templates}}{Registered resource templates.}
+
+    \item{\code{definitions}}{Tool definitions in MCP format.}
   }
   \if{html}{\out{</div>}}
 }
@@ -27,7 +33,18 @@ Serves R tools and resources via MCP protocol over stdio.
     \item \href{#method-McpServer-initialize}{\code{McpServer$new()}}
     \item \href{#method-McpServer-add_tool}{\code{McpServer$add_tool()}}
     \item \href{#method-McpServer-add_resource}{\code{McpServer$add_resource()}}
+    \item \href{#method-McpServer-add_skill}{\code{McpServer$add_skill()}}
+    \item \href{#method-McpServer-add_resource_template}{\code{McpServer$add_resource_template()}}
+    \item \href{#method-McpServer-resource_updated}{\code{McpServer$resource_updated()}}
+    \item \href{#method-McpServer-add_prompt}{\code{McpServer$add_prompt()}}
+    \item \href{#method-McpServer-set_completion}{\code{McpServer$set_completion()}}
+    \item \href{#method-McpServer-progress}{\code{McpServer$progress()}}
+    \item \href{#method-McpServer-checkpoint}{\code{McpServer$checkpoint()}}
+    \item \href{#method-McpServer-log_message}{\code{McpServer$log_message()}}
+    \item \href{#method-McpServer-client_capabilities}{\code{McpServer$client_capabilities()}}
+    \item \href{#method-McpServer-request_input}{\code{McpServer$request_input()}}
     \item \href{#method-McpServer-listen}{\code{McpServer$listen()}}
+    \item \href{#method-McpServer-listen_http}{\code{McpServer$listen_http()}}
     \item \href{#method-McpServer-process_message}{\code{McpServer$process_message()}}
     \item \href{#method-McpServer-clone}{\code{McpServer$clone()}}
   }
@@ -36,22 +53,28 @@ Serves R tools and resources via MCP protocol over stdio.
 \if{html}{\out{<a id="method-McpServer-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-McpServer-initialize}{}}}
 \subsection{\code{McpServer$new()}}{
-  Create a new MCP Server
+  Create a server with no exposed operations.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpServer$new(name = "r-mcp-server", version = "0.1.0")}
+    \preformatted{McpServer$new(
+  name = "r-mcp-server",
+  version = "0.1.0",
+  page_size = Inf,
+  ttl_ms = 0,
+  instructions = NULL
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{name}}{Server name}
-      \item{\code{version}}{Server version}
+      \item{\code{name}}{Server name.}
+      \item{\code{version}}{Server implementation version.}
+      \item{\code{page_size}}{Maximum number of entries per list response.}
+      \item{\code{ttl_ms}}{Freshness hint in milliseconds for cacheable modern responses.}
+      \item{\code{instructions}}{Optional usage instructions for clients.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A new McpServer object
   }
 }
 
@@ -59,21 +82,34 @@ Serves R tools and resources via MCP protocol over stdio.
 \if{html}{\out{<a id="method-McpServer-add_tool"></a>}}
 \if{latex}{\out{\hypertarget{method-McpServer-add_tool}{}}}
 \subsection{\code{McpServer$add_tool()}}{
-  Add a tool to the server
+  Register an aisdk tool or R function. Supply a schema explicitly
+for functions whose parameter types cannot be inferred.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpServer$add_tool(tool)}
+    \preformatted{McpServer$add_tool(
+  tool,
+  name = NULL,
+  description = NULL,
+  parameters = NULL,
+  output_schema = NULL,
+  annotations = NULL,
+  task_support = c("forbidden", "optional", "required")
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{tool}}{A Tool object from the SDK}
+      \item{\code{tool}}{Tool object or R function.}
+      \item{\code{name}}{Required for R functions.}
+      \item{\code{description}}{Optional tool description.}
+      \item{\code{parameters}}{An aisdk schema or plain JSON Schema object.}
+      \item{\code{output_schema}}{Optional schema for structuredContent.}
+      \item{\code{annotations}}{Optional MCP tool annotations.}
+      \item{\code{task_support}}{Allow \code{\link[=mcp_task]{mcp_task()}} plans. Required tools reject
+clients lacking the Tasks extension before executing the handler.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    self (for chaining)
   }
 }
 
@@ -81,7 +117,7 @@ Serves R tools and resources via MCP protocol over stdio.
 \if{html}{\out{<a id="method-McpServer-add_resource"></a>}}
 \if{latex}{\out{\hypertarget{method-McpServer-add_resource}{}}}
 \subsection{\code{McpServer$add_resource()}}{
-  Add a resource to the server
+  Register a resource returning text, JSON-compatible data or raw bytes.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpServer$add_resource(
@@ -96,16 +132,212 @@ Serves R tools and resources via MCP protocol over stdio.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{uri}}{Resource URI}
-      \item{\code{name}}{Resource name}
-      \item{\code{description}}{Resource description}
-      \item{\code{mime_type}}{MIME type}
-      \item{\code{read_fn}}{Function that returns the resource content}
+      \item{\code{uri}}{Resource URI.}
+      \item{\code{name}}{Resource name.}
+      \item{\code{description}}{Resource description.}
+      \item{\code{mime_type}}{MIME type.}
+      \item{\code{read_fn}}{Zero-argument reader.}
     }
     \if{html}{\out{</div>}}
   }
-  \subsection{Returns}{
-    self (for chaining)
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-add_skill"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-add_skill}{}}}
+\subsection{\code{McpServer$add_skill()}}{
+  Publish a static skill and its resources. No files are executed.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$add_skill(files, prefix = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{files}}{Named list of relative paths to text or raw bytes, including
+a text \code{SKILL.md} with YAML name and description.}
+      \item{\code{prefix}}{Optional organizational path preceding the skill name.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-add_resource_template"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-add_resource_template}{}}}
+\subsection{\code{McpServer$add_resource_template()}}{
+  Register a URI template with simple path variables.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$add_resource_template(
+  uri_template,
+  name,
+  read_fn,
+  description = "",
+  mime_type = "text/plain"
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{uri_template}}{URI such as \verb{data://table/\{id\}}.}
+      \item{\code{name}}{Resource name.}
+      \item{\code{read_fn}}{Function of a named list of decoded path variables.}
+      \item{\code{description}}{Resource description.}
+      \item{\code{mime_type}}{MIME type.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-resource_updated"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-resource_updated}{}}}
+\subsection{\code{McpServer$resource_updated()}}{
+  Notify subscribers after a resource changes.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$resource_updated(uri)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{uri}}{Updated resource URI.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-add_prompt"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-add_prompt}{}}}
+\subsection{\code{McpServer$add_prompt()}}{
+  Register a prompt.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$add_prompt(name, render, arguments = list(), description = "")}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{Prompt name.}
+      \item{\code{render}}{Function taking a named list and returning text or a list of prompt messages.}
+      \item{\code{arguments}}{List of argument descriptors with name, description and required.}
+      \item{\code{description}}{Description of this prompt.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-set_completion"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-set_completion}{}}}
+\subsection{\code{McpServer$set_completion()}}{
+  Register an argument completion function.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$set_completion(fn)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{fn}}{Function of ref, argument, context returning a character vector.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-progress"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-progress}{}}}
+\subsection{\code{McpServer$progress()}}{
+  Send progress and check for cancellation during a tool call.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$progress(progress, total = NULL, message = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{progress}}{Increasing progress number.}
+      \item{\code{total}}{Optional total.}
+      \item{\code{message}}{Optional progress text.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-checkpoint"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-checkpoint}{}}}
+\subsection{\code{McpServer$checkpoint()}}{
+  Check for cancellation during a long operation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$checkpoint()}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-log_message"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-log_message}{}}}
+\subsection{\code{McpServer$log_message()}}{
+  Send a log notification if requested by the client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$log_message(level, data, logger = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{level}}{MCP logging level.}
+      \item{\code{data}}{JSON-compatible value.}
+      \item{\code{logger}}{Optional logger name.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-client_capabilities"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-client_capabilities}{}}}
+\subsection{\code{McpServer$client_capabilities()}}{
+  Return the active client's declared capabilities.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$client_capabilities()}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-request_input"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-request_input}{}}}
+\subsection{\code{McpServer$request_input()}}{
+  Collect client input. On modern peers the handler runs again
+with authenticated continuation data. Do side effects only after all inputs.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$request_input(requests, require_state = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{requests}}{Named list of requests with method and params.}
+      \item{\code{require_state}}{Keep the default for authenticated continuations.
+FALSE also permits an initial request to supply validated client input
+directly. Enable only for handlers accepting independent untrusted data.}
+    }
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -113,14 +345,7 @@ Serves R tools and resources via MCP protocol over stdio.
 \if{html}{\out{<a id="method-McpServer-listen"></a>}}
 \if{latex}{\out{\hypertarget{method-McpServer-listen}{}}}
 \subsection{\code{McpServer$listen()}}{
-  Start listening for MCP requests on stdin/stdout.
-This is a blocking call.
-
-Requests are read from the PROCESS standard input. Under \code{Rscript}
-(both \verb{Rscript file.R} and \code{Rscript -e}), \code{stdin()} is R's console, not
-the process stdin, and returns end-of-file at once -- a server launched
-by an MCP client then exits before reading a single request. The default
-therefore opens \code{file("stdin")}, once, and keeps it open.
+  Run the blocking stdio server until EOF.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpServer$listen(input = NULL)}
@@ -129,9 +354,50 @@ therefore opens \code{file("stdin")}, once, and keeps it open.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{input}}{A connection to read requests from. Defaults to the
-process standard input; pass another connection to drive the server
-from a file or a test.}
+      \item{\code{input}}{Optional readable input connection. Defaults to process stdin.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpServer-listen_http"></a>}}
+\if{latex}{\out{\hypertarget{method-McpServer-listen_http}{}}}
+\subsection{\code{McpServer$listen_http()}}{
+  Serve Streamable HTTP, using the Node.js HTTP framing adapter.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpServer$listen_http(
+  port = 8000L,
+  host = "127.0.0.1",
+  path = "/mcp",
+  origins = character(),
+  authorize = NULL,
+  resource_metadata = NULL,
+  max_bytes = 8 * 1024^2,
+  dpop_url = NULL,
+  poll_tools = character(),
+  require_nonce = FALSE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{port}}{TCP port number.}
+      \item{\code{host}}{Bind address. Defaults to loopback.}
+      \item{\code{path}}{MCP endpoint path.}
+      \item{\code{origins}}{Allowed browser origins. By default reject foreign origins.}
+      \item{\code{authorize}}{Function validating an access token and returning a principal
+string, TRUE or FALSE for bearer tokens. For bound tokens return
+\code{list(principal = user, jkt = thumbprint)} from verified token claims.}
+      \item{\code{resource_metadata}}{Optional OAuth protected resource metadata list.}
+      \item{\code{max_bytes}}{Maximum request size.}
+      \item{\code{dpop_url}}{Public MCP endpoint URL. When configured, require a
+DPoP-bound token on all requests and verify its proof and key binding.}
+      \item{\code{poll_tools}}{Optional tool names for 2025-11-25 SSE polling.
+The client reconnects using Last-Event-ID to receive the result.}
+      \item{\code{require_nonce}}{Challenge DPoP proofs for a fresh resource nonce.}
     }
     \if{html}{\out{</div>}}
   }
@@ -141,21 +407,19 @@ from a file or a test.}
 \if{html}{\out{<a id="method-McpServer-process_message"></a>}}
 \if{latex}{\out{\hypertarget{method-McpServer-process_message}{}}}
 \subsection{\code{McpServer$process_message()}}{
-  Process a single MCP message (for testing)
+  Process one message, useful for embedding and testing.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpServer$process_message(json_str)}
+    \preformatted{McpServer$process_message(json_str, peer = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{json_str}}{The JSON-RPC message}
+      \item{\code{json_str}}{JSON-RPC string.}
+      \item{\code{peer}}{Optional per-connection transport context.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    The response, or NULL for notifications
   }
 }
 

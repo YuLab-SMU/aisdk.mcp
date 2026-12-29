@@ -4,11 +4,7 @@
 \alias{mcp_tools_call_request}
 \title{Create MCP tools/call request}
 \usage{
-mcp_tools_call_request(
-  tool_name,
-  arguments = structure(list(), names = character(0)),
-  id
-)
+mcp_tools_call_request(tool_name, arguments = mcp_object(), id)
 }
 \arguments{
 \item{tool_name}{The tool name}

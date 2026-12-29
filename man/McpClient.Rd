@@ -2,23 +2,27 @@
 % Please edit documentation in R/mcp_client.R
 \name{McpClient}
 \alias{McpClient}
-\title{MCP Client}
+\title{MCP client}
 \description{
-Connect to and communicate with an MCP server process.
-
-Manages connection to an external MCP server via stdio.
+A synchronous client for stdio and HTTP. A connection owns its transport.
+Use \code{close()} to release it. List operations follow all pages.
 }
 \section{Public fields}{
   \if{html}{\out{<div class="r6-fields">}}
   \describe{
-    \item{\code{process}}{The processx process object}
+    \item{\code{process}}{Local server process, or NULL on HTTP.}
 
-    \item{\code{server_info}}{Information about the connected server}
+    \item{\code{server_info}}{Peer implementation metadata.}
 
-    \item{\code{capabilities}}{Server capabilities}
+    \item{\code{instructions}}{Optional server-provided usage instructions.}
 
-    \item{\code{sampling_handler}}{Optional \verb{function(params)} answering server
-\code{sampling/createMessage} requests (see \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}}).}
+    \item{\code{capabilities}}{Server capabilities.}
+
+    \item{\code{protocol_version}}{Selected MCP revision.}
+
+    \item{\code{sampling_handler}}{Explicit opt-in handler for model requests.}
+
+    \item{\code{timeout}}{Per-request time limit in seconds.}
   }
   \if{html}{\out{</div>}}
 }
@@ -26,13 +30,30 @@ Manages connection to an external MCP server via stdio.
 \subsection{Public methods}{
   \itemize{
     \item \href{#method-McpClient-initialize}{\code{McpClient$new()}}
+    \item \href{#method-McpClient-discover}{\code{McpClient$discover()}}
     \item \href{#method-McpClient-list_tools}{\code{McpClient$list_tools()}}
     \item \href{#method-McpClient-call_tool}{\code{McpClient$call_tool()}}
     \item \href{#method-McpClient-call_tool_data}{\code{McpClient$call_tool_data()}}
+    \item \href{#method-McpClient-start_task}{\code{McpClient$start_task()}}
+    \item \href{#method-McpClient-get_task}{\code{McpClient$get_task()}}
+    \item \href{#method-McpClient-update_task}{\code{McpClient$update_task()}}
+    \item \href{#method-McpClient-cancel_task}{\code{McpClient$cancel_task()}}
+    \item \href{#method-McpClient-wait_task}{\code{McpClient$wait_task()}}
+    \item \href{#method-McpClient-list_skills}{\code{McpClient$list_skills()}}
+    \item \href{#method-McpClient-get_skill}{\code{McpClient$get_skill()}}
+    \item \href{#method-McpClient-read_directory}{\code{McpClient$read_directory()}}
+    \item \href{#method-McpClient-read_skill}{\code{McpClient$read_skill()}}
     \item \href{#method-McpClient-list_resources}{\code{McpClient$list_resources()}}
+    \item \href{#method-McpClient-list_resource_templates}{\code{McpClient$list_resource_templates()}}
     \item \href{#method-McpClient-read_resource}{\code{McpClient$read_resource()}}
     \item \href{#method-McpClient-list_prompts}{\code{McpClient$list_prompts()}}
     \item \href{#method-McpClient-get_prompt}{\code{McpClient$get_prompt()}}
+    \item \href{#method-McpClient-complete}{\code{McpClient$complete()}}
+    \item \href{#method-McpClient-subscribe}{\code{McpClient$subscribe()}}
+    \item \href{#method-McpClient-unsubscribe}{\code{McpClient$unsubscribe()}}
+    \item \href{#method-McpClient-poll}{\code{McpClient$poll()}}
+    \item \href{#method-McpClient-cancel}{\code{McpClient$cancel()}}
+    \item \href{#method-McpClient-request}{\code{McpClient$request()}}
     \item \href{#method-McpClient-is_alive}{\code{McpClient$is_alive()}}
     \item \href{#method-McpClient-close}{\code{McpClient$close()}}
     \item \href{#method-McpClient-as_sdk_tools}{\code{McpClient$as_sdk_tools()}}
@@ -43,7 +64,7 @@ Manages connection to an external MCP server via stdio.
 \if{html}{\out{<a id="method-McpClient-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-initialize}{}}}
 \subsection{\code{McpClient$new()}}{
-  Create a new MCP Client
+  Connect and negotiate with a local process or a transport.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$new(
@@ -51,31 +72,51 @@ Manages connection to an external MCP server via stdio.
   args = character(),
   env = NULL,
   sampling_handler = NULL,
-  inherit_env = FALSE
+  inherit_env = FALSE,
+  protocol_version = "auto",
+  timeout = 60,
+  elicitation_handler = NULL,
+  roots_handler = NULL,
+  on_notification = NULL,
+  on_progress = NULL,
+  transport = NULL
 )}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{command}}{The command to run (e.g., "npx", "python")}
-      \item{\code{args}}{Command arguments (e.g., c("-y", "@modelcontextprotocol/server-github"))}
-      \item{\code{env}}{Environment variables as a named character vector}
-      \item{\code{sampling_handler}}{Optional \verb{function(params)} that answers a
-server's \code{sampling/createMessage} requests by returning an MCP
-CreateMessageResult. When supplied, the client advertises the \code{sampling}
-capability. Use \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}} to back it with an aisdk model.}
-      \item{\code{inherit_env}}{Logical. A local MCP server is a third-party binary, so
-by default (\code{FALSE}) it does NOT inherit this session's environment —
-only a minimal set of non-secret system variables plus whatever you pass
-in \code{env}, so your model API keys are never handed to the server. Set
-\code{TRUE} to inherit the parent environment (still with recognised
-credentials stripped) for a server you trust that needs it.}
+      \item{\code{command}}{Executable to start. Only run trusted programs.}
+      \item{\code{args}}{Character vector of command arguments.}
+      \item{\code{env}}{Explicit environment overrides, as a named character vector.}
+      \item{\code{sampling_handler}}{Optional \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}} or custom callback.}
+      \item{\code{inherit_env}}{Use the parent environment with known credentials stripped.
+The default passes a minimal allowlist and \code{env}.}
+      \item{\code{protocol_version}}{\code{"auto"} probes for modern MCP and falls back to the
+initialize handshake. A dated revision pins the protocol.}
+      \item{\code{timeout}}{Time limit for each request in seconds.}
+      \item{\code{elicitation_handler}}{Optional function taking elicitation parameters
+and returning a list with \code{action} and optionally \code{content}. Obtain user
+approval before accepting any request.}
+      \item{\code{roots_handler}}{Optional function taking request parameters and returning
+a named list with \code{roots}. Only include paths approved by the user.}
+      \item{\code{on_notification}}{Optional callback receiving a notification message.}
+      \item{\code{on_progress}}{Optional callback receiving progress parameters.}
+      \item{\code{transport}}{Internal transport, used by the HTTP factories.}
     }
     \if{html}{\out{</div>}}
   }
-  \subsection{Returns}{
-    A new McpClient object
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-discover"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-discover}{}}}
+\subsection{\code{McpClient$discover()}}{
+  Fetch modern server metadata and update capabilities.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$discover()}
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -83,14 +124,11 @@ credentials stripped) for a server you trust that needs it.}
 \if{html}{\out{<a id="method-McpClient-list_tools"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-list_tools}{}}}
 \subsection{\code{McpClient$list_tools()}}{
-  List available tools from the MCP server
+  List available tools and retain their unmodified schemas.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$list_tools()}
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A list of tool definitions
   }
 }
 
@@ -98,26 +136,27 @@ credentials stripped) for a server you trust that needs it.}
 \if{html}{\out{<a id="method-McpClient-call_tool"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-call_tool}{}}}
 \subsection{\code{McpClient$call_tool()}}{
-  Call a tool on the MCP server
-
-A tool that reports failure (\code{isError: true}, the MCP convention for a
-tool-level error such as "unknown dataset") raises a condition of class
-\code{mcp_tool_error} whose message is the server's explanation.
+  Call a tool and return the complete MCP result.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpClient$call_tool(name, arguments = list())}
+    \preformatted{McpClient$call_tool(
+  name,
+  arguments = list(),
+  timeout = self$timeout,
+  error_on_failure = TRUE
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{name}}{The tool name}
-      \item{\code{arguments}}{Tool arguments as a named list}
+      \item{\code{name}}{Name of tool.}
+      \item{\code{arguments}}{Named list of arguments.}
+      \item{\code{timeout}}{Request time limit in seconds, including any input rounds.}
+      \item{\code{error_on_failure}}{Raise \code{mcp_tool_error} on a tool failure.
+Set FALSE to inspect the raw \code{isError} result.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    The tool result
   }
 }
 
@@ -125,12 +164,7 @@ tool-level error such as "unknown dataset") raises a condition of class
 \if{html}{\out{<a id="method-McpClient-call_tool_data"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-call_tool_data}{}}}
 \subsection{\code{McpClient$call_tool_data()}}{
-  Call a tool and return its payload as plain R data
-
-Prefers MCP structured output (\code{structuredContent}, 2025-06-18) and falls
-back to parsing the text block of \code{content} — older servers and some
-tools only fill the latter. Nested objects and arrays come back as nested
-lists, ready to be turned into records.
+  Extract structuredContent or parse the text of a tool response.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$call_tool_data(name, arguments = list())}
@@ -139,13 +173,186 @@ lists, ready to be turned into records.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{name}}{The tool name}
-      \item{\code{arguments}}{Tool arguments as a named list}
+      \item{\code{name}}{Tool name.}
+      \item{\code{arguments}}{Named tool arguments.}
     }
     \if{html}{\out{</div>}}
   }
-  \subsection{Returns}{
-    The tool payload (usually a named list).
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-start_task"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-start_task}{}}}
+\subsection{\code{McpClient$start_task()}}{
+  Invoke a tool without waiting for background completion.
+The server chooses between a task handle and an immediate tool result.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$start_task(name, arguments = list(), timeout = self$timeout)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{Tool name.}
+      \item{\code{arguments}}{Named tool arguments.}
+      \item{\code{timeout}}{Request time limit in seconds.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-get_task"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-get_task}{}}}
+\subsection{\code{McpClient$get_task()}}{
+  Retrieve task status and any pending requests, result or error.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$get_task(task_id, timeout = self$timeout)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{task_id}}{Task identifier.}
+      \item{\code{timeout}}{Request time limit in seconds.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-update_task"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-update_task}{}}}
+\subsection{\code{McpClient$update_task()}}{
+  Answer some or all pending task input requests.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$update_task(task_id, responses, timeout = self$timeout)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{task_id}}{Task identifier.}
+      \item{\code{responses}}{Named list keyed by input request identifier.}
+      \item{\code{timeout}}{Request time limit in seconds.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-cancel_task"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-cancel_task}{}}}
+\subsection{\code{McpClient$cancel_task()}}{
+  Request cancellation of background work.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$cancel_task(task_id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{task_id}}{Task identifier.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-wait_task"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-wait_task}{}}}
+\subsection{\code{McpClient$wait_task()}}{
+  Poll a task until completion, dispatching requests to the configured
+handlers. A timeout leaves the task available for later polling or cancellation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$wait_task(task_id, timeout = self$timeout)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{task_id}}{Task identifier.}
+      \item{\code{timeout}}{Overall time limit in seconds.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-list_skills"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-list_skills}{}}}
+\subsection{\code{McpClient$list_skills()}}{
+  List skill manifests without reading any skill file.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$list_skills()}
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-get_skill"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-get_skill}{}}}
+\subsection{\code{McpClient$get_skill()}}{
+  Retrieve an individual skill manifest without loading it.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$get_skill(uri)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{uri}}{URI of the skill's \code{SKILL.md}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-read_directory"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-read_directory}{}}}
+\subsection{\code{McpClient$read_directory()}}{
+  List a resource directory when advertised by the server.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$read_directory(uri)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{uri}}{Directory URI without a trailing slash.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-read_skill"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-read_skill}{}}}
+\subsection{\code{McpClient$read_skill()}}{
+  Read one approved skill file as text or raw bytes. Verify
+its size and digest and compare the manifest frontmatter when loading
+\code{SKILL.md}. Treat returned content as untrusted data.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$read_skill(entry, uri = entry$uri, allow_dynamic = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{entry}}{Skill manifest from this server's \code{list_skills} or \code{get_skill}.}
+      \item{\code{uri}}{Listed file URI. Defaults to the manifest.}
+      \item{\code{allow_dynamic}}{Explicitly accept a dynamic manifest without file digests.}
+    }
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -153,14 +360,23 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-list_resources"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-list_resources}{}}}
 \subsection{\code{McpClient$list_resources()}}{
-  List available resources from the MCP server
+  List resources.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$list_resources()}
     \if{html}{\out{</div>}}
   }
-  \subsection{Returns}{
-    A list of resource definitions
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-list_resource_templates"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-list_resource_templates}{}}}
+\subsection{\code{McpClient$list_resource_templates()}}{
+  List resource templates.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$list_resource_templates()}
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -168,7 +384,7 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-read_resource"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-read_resource}{}}}
 \subsection{\code{McpClient$read_resource()}}{
-  Read a resource from the MCP server
+  Read a resource.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$read_resource(uri)}
@@ -177,12 +393,9 @@ lists, ready to be turned into records.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{uri}}{The resource URI}
+      \item{\code{uri}}{Resource URI.}
     }
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    The resource contents
   }
 }
 
@@ -190,14 +403,11 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-list_prompts"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-list_prompts}{}}}
 \subsection{\code{McpClient$list_prompts()}}{
-  List available prompt templates from the MCP server (\code{prompts/list}).
+  List prompts.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$list_prompts()}
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A list of prompt definitions (name, description, arguments).
   }
 }
 
@@ -205,8 +415,7 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-get_prompt"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-get_prompt}{}}}
 \subsection{\code{McpClient$get_prompt()}}{
-  Get a prompt from the MCP server, rendered with the given arguments
-(\code{prompts/get}).
+  Render a prompt.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$get_prompt(name, arguments = list())}
@@ -215,13 +424,130 @@ lists, ready to be turned into records.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{name}}{The prompt name.}
-      \item{\code{arguments}}{A named list of prompt arguments (default none).}
+      \item{\code{name}}{Prompt name.}
+      \item{\code{arguments}}{Named list of string values.}
     }
     \if{html}{\out{</div>}}
   }
-  \subsection{Returns}{
-    The prompt result (description + messages).
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-complete"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-complete}{}}}
+\subsection{\code{McpClient$complete()}}{
+  Request argument completions for a prompt or resource template.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$complete(ref, argument, context = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{ref}}{Reference with type and name or URI.}
+      \item{\code{argument}}{A list with name and value.}
+      \item{\code{context}}{Optional completion context.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-subscribe"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-subscribe}{}}}
+\subsection{\code{McpClient$subscribe()}}{
+  Subscribe to resource changes. On modern peers also accepts list filters.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$subscribe(uri = NULL, notifications = list())}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{uri}}{Optional resource URI.}
+      \item{\code{notifications}}{Modern subscription filters.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-unsubscribe"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-unsubscribe}{}}}
+\subsection{\code{McpClient$unsubscribe()}}{
+  Remove a subscription.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$unsubscribe(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{Modern subscription id or legacy resource URI.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-poll"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-poll}{}}}
+\subsection{\code{McpClient$poll()}}{
+  Dispatch a pending server notification while otherwise idle.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$poll(timeout = 1)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{timeout}}{Maximum seconds to wait.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-cancel"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-cancel}{}}}
+\subsection{\code{McpClient$cancel()}}{
+  Cancel the active request or a subscription.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$cancel(id = NULL, reason = "Client cancelled")}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{Request identifier, by default the current request.}
+      \item{\code{reason}}{Human-readable explanation.}
+    }
+    \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-McpClient-request"></a>}}
+\if{latex}{\out{\hypertarget{method-McpClient-request}{}}}
+\subsection{\code{McpClient$request()}}{
+  Issue an MCP request. The result excludes the JSON-RPC envelope.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{McpClient$request(method, params = list(), timeout = self$timeout)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{method}}{RPC method.}
+      \item{\code{params}}{Named list of request parameters.}
+      \item{\code{timeout}}{Time limit in seconds.}
+    }
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -229,14 +555,11 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-is_alive"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-is_alive}{}}}
 \subsection{\code{McpClient$is_alive()}}{
-  Check if the MCP server process is alive
+  Whether the transport is open.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$is_alive()}
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    TRUE if alive, FALSE otherwise
   }
 }
 
@@ -244,7 +567,7 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-close"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-close}{}}}
 \subsection{\code{McpClient$close()}}{
-  Close the MCP client connection
+  Release connections and stop the owned process.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$close()}
@@ -256,14 +579,11 @@ lists, ready to be turned into records.
 \if{html}{\out{<a id="method-McpClient-as_sdk_tools"></a>}}
 \if{latex}{\out{\hypertarget{method-McpClient-as_sdk_tools}{}}}
 \subsection{\code{McpClient$as_sdk_tools()}}{
-  Convert MCP tools to SDK Tool objects
+  Convert tools to aisdk tools. Rich results retain their full payload.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{McpClient$as_sdk_tools()}
     \if{html}{\out{</div>}}
-  }
-  \subsection{Returns}{
-    A list of Tool objects
   }
 }
 

@@ -4,7 +4,6 @@
 #' @importFrom jsonlite toJSON
 #' @importFrom rlang abort
 #' @importFrom processx process
-#' @importFrom callr r
 #' @importFrom utils head
 #' @importFrom aisdk generate_text tool z_object z_string
 "_PACKAGE"

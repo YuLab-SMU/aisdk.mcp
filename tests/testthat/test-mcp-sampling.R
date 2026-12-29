@@ -67,7 +67,7 @@ test_that("mcp_handle_server_request routes ping, sampling, and errors", {
   # a throwing handler becomes an internal error, never signals out
   bad <- mcp_handle_server_request(req, function(params) stop("boom"))
   expect_equal(bad$error$code, JSONRPC_INTERNAL_ERROR)
-  expect_match(bad$error$message, "boom")
+  expect_false(grepl("boom", bad$error$message))
 })
 
 test_that("mcp_sampling_handler runs the model and forwards request options", {

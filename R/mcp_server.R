@@ -1,381 +1,404 @@
-#' MCP Server
+#' MCP server
 #'
-#' Expose R functions as MCP tools to external clients.
-#'
-#' @name McpServer
+#' Register tools, resources and prompts, then call `listen()` or `listen_http()`.
+#' Only expose operations and data appropriate for the caller. Callback output
+#' is separated from the protocol stream.
 #' @export
-NULL
-
-#' MCP Server R6 Class
-#'
-#' Serves R tools and resources via MCP protocol over stdio.
-#'
-#' @export
-McpServer <- R6::R6Class(
-  "McpServer",
+McpServer <- R6::R6Class("McpServer",
   public = list(
-    #' @field name Server name
+    #' @field name Server name.
     name = NULL,
-
-    #' @field version Server version
+    #' @field version Server version.
     version = NULL,
+    #' @field tools Registered aisdk tools.
+    tools = list(),
+    #' @field resources Registered resources.
+    resources = list(),
+    #' @field prompts Registered prompts.
+    prompts = list(),
+    #' @field templates Registered resource templates.
+    templates = list(),
+    #' @field definitions Tool definitions in MCP format.
+    definitions = list(),
 
-    #' @field tools Registered tools
-    tools = NULL,
-
-    #' @field resources Registered resources
-    resources = NULL,
-
-    #' @description
-    #' Create a new MCP Server
-    #' @param name Server name
-    #' @param version Server version
-    #' @return A new McpServer object
-    initialize = function(name = "r-mcp-server", version = "0.1.0") {
+    #' @description Create a server with no exposed operations.
+    #' @param name Server name.
+    #' @param version Server implementation version.
+    #' @param page_size Maximum number of entries per list response.
+    #' @param ttl_ms Freshness hint in milliseconds for cacheable modern responses.
+    #' @param instructions Optional usage instructions for clients.
+    initialize = function(name = "r-mcp-server", version = "0.1.0",
+                          page_size = Inf, ttl_ms = 0, instructions = NULL) {
+      stopifnot(mcp_nonempty(name), mcp_nonempty(version), is.numeric(page_size),
+                length(page_size) == 1L, page_size >= 1, floor(page_size) == page_size,
+                is.numeric(ttl_ms), length(ttl_ms) == 1L, is.finite(ttl_ms), ttl_ms >= 0)
       self$name <- name
       self$version <- version
-      self$tools <- list()
-      self$resources <- list()
-      invisible(self)
+      private$page_size <- page_size
+      private$ttl_ms <- ttl_ms
+      private$instructions <- instructions
+      private$tasks <- new.env(parent = emptyenv())
+      private$key <- sodium::random(32)
+      private$local <- mcp_peer(strict = FALSE)
     },
 
-    #' @description
-    #' Add a tool to the server
-    #' @param tool A Tool object from the SDK
-    #' @return self (for chaining)
-    add_tool = function(tool) {
-      if (!inherits(tool, "Tool")) {
-        stop("tool must be a Tool object")
+    #' @description Register an aisdk tool or R function. Supply a schema explicitly
+    #'   for functions whose parameter types cannot be inferred.
+    #' @param tool Tool object or R function.
+    #' @param name Required for R functions.
+    #' @param description Optional tool description.
+    #' @param parameters An aisdk schema or plain JSON Schema object.
+    #' @param output_schema Optional schema for structuredContent.
+    #' @param annotations Optional MCP tool annotations.
+    #' @param task_support Allow [mcp_task()] plans. Required tools reject
+    #'   clients lacking the Tasks extension before executing the handler.
+    add_tool = function(tool, name = NULL, description = NULL, parameters = NULL,
+                        output_schema = NULL, annotations = NULL,
+                        task_support = c("forbidden", "optional", "required")) {
+      task_support <- match.arg(task_support)
+      if (is.function(tool)) {
+        if (!mcp_nonempty(name)) stop("Supply a name for the R function")
+        if (is.null(parameters)) {
+          parameters <- if (length(formals(tool))) aisdk::create_schema_from_func(tool) else
+            aisdk::z_empty_object()
+        }
+        if (!inherits(parameters, "z_schema")) {
+          parameters <- structure(parameters, class = c("z_schema", "z_object", "list"))
+        }
+        tool <- aisdk::tool(name, description %||% name, parameters, tool)
       }
-      self$tools[[tool$name]] <- tool
+      if (!inherits(tool, "Tool")) stop("tool must be a Tool object or function")
+      def <- list(name = tool$name, description = tool$description,
+                  inputSchema = mcp_schema(tool$parameters))
+      if (!identical(def$inputSchema$type, "object")) stop("Tool input must be an object schema")
+      mcp_check_schema(def$inputSchema)
+      mcp_header_map(def$inputSchema)
+      if (!is.null(output_schema)) {
+        def$outputSchema <- mcp_schema(output_schema)
+        mcp_check_schema(def$outputSchema)
+      }
+      def$annotations <- annotations
+      private$modes[[def$name]] <- task_support
+      self$tools[[def$name]] <- tool
+      self$definitions[[def$name]] <- def
+      mcp_notify_peers(private$peers, "tools")
       invisible(self)
     },
 
-    #' @description
-    #' Add a resource to the server
-    #' @param uri Resource URI
-    #' @param name Resource name
-    #' @param description Resource description
-    #' @param mime_type MIME type
-    #' @param read_fn Function that returns the resource content
-    #' @return self (for chaining)
+    #' @description Register a resource returning text, JSON-compatible data or raw bytes.
+    #' @param uri Resource URI.
+    #' @param name Resource name.
+    #' @param description Resource description.
+    #' @param mime_type MIME type.
+    #' @param read_fn Zero-argument reader.
     add_resource = function(uri, name, description = "", mime_type = "text/plain", read_fn) {
-      self$resources[[uri]] <- list(
-        uri = uri,
-        name = name,
-        description = description,
-        mimeType = mime_type,
-        read_fn = read_fn
-      )
+      stopifnot(mcp_nonempty(uri), mcp_nonempty(name), is.function(read_fn))
+      self$resources[[uri]] <- list(uri = uri, name = name, description = description,
+                                   mimeType = mime_type, read_fn = read_fn)
+      mcp_notify_peers(private$peers, "resources")
       invisible(self)
     },
 
-    #' @description
-    #' Start listening for MCP requests on stdin/stdout.
-    #' This is a blocking call.
-    #'
-    #' Requests are read from the PROCESS standard input. Under `Rscript`
-    #' (both `Rscript file.R` and `Rscript -e`), `stdin()` is R's console, not
-    #' the process stdin, and returns end-of-file at once -- a server launched
-    #' by an MCP client then exits before reading a single request. The default
-    #' therefore opens `file("stdin")`, once, and keeps it open.
-    #' @param input A connection to read requests from. Defaults to the
-    #'   process standard input; pass another connection to drive the server
-    #'   from a file or a test.
-    listen = function(input = NULL) {
-      message("MCP Server '", self$name, "' listening on stdio...")
-      if (is.null(input)) {
-        input <- file("stdin")
+    #' @description Publish a static skill and its resources. No files are executed.
+    #' @param files Named list of relative paths to text or raw bytes, including
+    #'   a text `SKILL.md` with YAML name and description.
+    #' @param prefix Optional organizational path preceding the skill name.
+    add_skill = function(files, prefix = NULL) {
+      bundle <- mcp_skill_files(files, prefix)
+      if (length(intersect(names(self$resources), names(bundle$resources))) ||
+          length(intersect(names(private$directories), names(bundle$directories)))) {
+        stop("Skill conflicts with existing resources")
       }
-      if (!isOpen(input)) {
-        open(input, "r")
-        on.exit(close(input), add = TRUE)
-      }
-
-      while (TRUE) {
-        line <- readLines(con = input, n = 1, warn = FALSE)
-
-        if (length(line) == 0) {
-          # EOF - client disconnected
-          break
-        }
-
-        if (!nzchar(trimws(line))) {
-          next
-        }
-
-        response <- private$handle_message(line)
-
-        # Notifications don't get responses
-        if (!is.null(response)) {
-          private$send_response(response)
-        }
-      }
-
-      message("MCP Server stopped.")
+      self$resources <- c(self$resources, bundle$resources)
+      private$skills[[bundle$entry$uri]] <- bundle$entry
+      private$directories <- c(private$directories, bundle$directories)
+      mcp_notify_peers(private$peers, "resources")
+      invisible(self)
     },
 
-    #' @description
-    #' Process a single MCP message (for testing)
-    #' @param json_str The JSON-RPC message
-    #' @return The response, or NULL for notifications
-    process_message = function(json_str) {
-      private$handle_message(json_str)
+    #' @description Register a URI template with simple path variables.
+    #' @param uri_template URI such as `data://table/{id}`.
+    #' @param name Resource name.
+    #' @param read_fn Function of a named list of decoded path variables.
+    #' @param description Resource description.
+    #' @param mime_type MIME type.
+    add_resource_template = function(uri_template, name, read_fn, description = "",
+                                     mime_type = "text/plain") {
+      stopifnot(mcp_nonempty(uri_template), is.function(read_fn))
+      self$templates[[uri_template]] <- list(uriTemplate = uri_template, name = name,
+        description = description, mimeType = mime_type, read_fn = read_fn)
+      mcp_notify_peers(private$peers, "resources")
+      invisible(self)
+    },
+
+    #' @description Notify subscribers after a resource changes.
+    #' @param uri Updated resource URI.
+    resource_updated = function(uri) mcp_notify_peers(private$peers, "updated", uri),
+
+    #' @description Register a prompt.
+    #' @param name Prompt name.
+    #' @param render Function taking a named list and returning text or a list of prompt messages.
+    #' @param arguments List of argument descriptors with name, description and required.
+    #' @param description Description of this prompt.
+    add_prompt = function(name, render, arguments = list(), description = "") {
+      stopifnot(mcp_nonempty(name), is.function(render), is.list(arguments))
+      self$prompts[[name]] <- list(name = name, description = description,
+                                   arguments = unname(arguments), render = render)
+      mcp_notify_peers(private$peers, "prompts")
+      invisible(self)
+    },
+
+    #' @description Register an argument completion function.
+    #' @param fn Function of ref, argument, context returning a character vector.
+    set_completion = function(fn) {
+      stopifnot(is.function(fn))
+      private$completion <- fn
+      invisible(self)
+    },
+
+    #' @description Send progress and check for cancellation during a tool call.
+    #' @param progress Increasing progress number.
+    #' @param total Optional total.
+    #' @param message Optional progress text.
+    progress = function(progress, total = NULL, message = NULL) {
+      mcp_server_progress(private$current, progress, total, message)
+    },
+
+    #' @description Check for cancellation during a long operation.
+    checkpoint = function() mcp_checkpoint(private$current),
+
+    #' @description Send a log notification if requested by the client.
+    #' @param level MCP logging level.
+    #' @param data JSON-compatible value.
+    #' @param logger Optional logger name.
+    log_message = function(level, data, logger = NULL) {
+      mcp_server_log(private$current, match.arg(level, mcp_levels), data, logger)
+    },
+
+    #' @description Return the active client's declared capabilities.
+    client_capabilities = function() private$current$caps,
+
+    #' @description Collect client input. On modern peers the handler runs again
+    #'   with authenticated continuation data. Do side effects only after all inputs.
+    #' @param requests Named list of requests with method and params.
+    #' @param require_state Keep the default for authenticated continuations.
+    #'   FALSE also permits an initial request to supply validated client input
+    #'   directly. Enable only for handlers accepting independent untrusted data.
+    request_input = function(requests, require_state = TRUE) {
+      mcp_server_input(private$current, requests, private$key, require_state)
+    },
+
+    #' @description Run the blocking stdio server until EOF.
+    #' @param input Optional readable input connection. Defaults to process stdin.
+    listen = function(input = NULL) {
+      peer <- mcp_peer()
+      peer$stdio <- TRUE
+      private$peers$stdio <- peer
+      on.exit({
+        private$peers$stdio <- NULL
+        mcp_tasks_clear(private$tasks)
+      })
+      mcp_serve_stdio(self, peer, private$tasks, input)
+    },
+
+    #' @description Serve Streamable HTTP, using the Node.js HTTP framing adapter.
+    #' @param port TCP port number.
+    #' @param host Bind address. Defaults to loopback.
+    #' @param path MCP endpoint path.
+    #' @param origins Allowed browser origins. By default reject foreign origins.
+    #' @param authorize Function validating an access token and returning a principal
+    #'   string, TRUE or FALSE for bearer tokens. For bound tokens return
+    #'   `list(principal = user, jkt = thumbprint)` from verified token claims.
+    #' @param dpop_url Public MCP endpoint URL. When configured, require a
+    #'   DPoP-bound token on all requests and verify its proof and key binding.
+    #' @param require_nonce Challenge DPoP proofs for a fresh resource nonce.
+    #' @param resource_metadata Optional OAuth protected resource metadata list.
+    #' @param max_bytes Maximum request size.
+    #' @param poll_tools Optional tool names for 2025-11-25 SSE polling.
+    #'   The client reconnects using Last-Event-ID to receive the result.
+    listen_http = function(port = 8000L, host = "127.0.0.1", path = "/mcp",
+                           origins = character(), authorize = NULL, resource_metadata = NULL,
+                           max_bytes = 8 * 1024^2, dpop_url = NULL, poll_tools = character(),
+                           require_nonce = FALSE) {
+      private$peers <- new.env(parent = emptyenv())
+      on.exit({
+        private$peers <- list()
+        mcp_tasks_clear(private$tasks)
+      })
+      mcp_serve_http(self, private$peers, host, port, path, origins,
+                     authorize, resource_metadata, max_bytes, dpop_url, private$tasks, poll_tools, require_nonce)
+    },
+
+    #' @description Process one message, useful for embedding and testing.
+    #' @param json_str JSON-RPC string.
+    #' @param peer Optional per-connection transport context.
+    process_message = function(json_str, peer = NULL) {
+      peer <- peer %||% private$local
+      msg <- tryCatch(jsonlite::parse_json(json_str, simplifyVector = FALSE),
+                      error = function(e) e)
+      if (inherits(msg, "error")) return(jsonrpc_error(-32700L, "Parse error"))
+      if (!mcp_is_object(msg) || !identical(msg[["jsonrpc"]], "2.0") ||
+          !mcp_nonempty(msg[["method"]]) || ("id" %in% names(msg) && !mcp_id(msg$id))) {
+        return(jsonrpc_error(-32600L, "Invalid Request"))
+      }
+      if (!"params" %in% names(msg)) msg$params <- mcp_object()
+      if (is.null(msg[["id"]])) {
+        if (identical(msg$method, "notifications/initialized") && !is.null(peer$version)) {
+          peer$ready <- TRUE
+        }
+        if (identical(msg$method, "notifications/cancelled") && mcp_is_object(msg$params)) {
+          id <- msg$params$requestId
+          if (mcp_same_id(id, private$current$msg$id)) private$current$cancelled <- TRUE
+          if (mcp_id(id)) peer$subscriptions[[as.character(id)]] <- NULL
+        }
+        return(NULL)
+      }
+      if ("params" %in% names(msg) && !mcp_is_object(msg$params)) {
+        return(jsonrpc_error(-32602L, "Expected an object for params", msg$id))
+      }
+      if (!is.null(msg$params[["_meta"]]) && !mcp_is_object(msg$params[["_meta"]])) {
+        return(jsonrpc_error(-32602L, "Expected object metadata", msg$id))
+      }
+      ctx <- mcp_context(peer, msg)
+      previous <- private$current
+      private$current <- ctx
+      on.exit(private$current <- previous)
+      tryCatch({
+        value <- tryCatch(private$route(ctx), mcp_input_required = function(e) e$result)
+        if (ctx$cancelled || (isTRUE(peer$stream) && is.null(value))) return(NULL)
+        if (ctx$modern) value <- mcp_result(value, msg$method, private$info(), private$ttl_ms)
+        jsonrpc_response(value, msg$id)
+      }, mcp_cancelled = function(e) NULL,
+      mcp_rpc_error = function(e) jsonrpc_error(e$code, conditionMessage(e), msg$id, e$data),
+      error = function(e) jsonrpc_error(-32603L, conditionMessage(e), msg$id))
     }
   ),
-
   private = list(
-    initialized = FALSE,
-
-    handle_message = function(json_str) {
-      # Parse the message
-      msg <- mcp_deserialize(json_str)
-
-      if (is.null(msg)) {
-        return(jsonrpc_error(JSONRPC_PARSE_ERROR, "Parse error", id = NULL))
+    tasks = NULL, modes = list(), skills = list(), directories = list(),
+    key = NULL, current = NULL, local = NULL, completion = NULL,
+    page_size = Inf, ttl_ms = 0, instructions = NULL, peers = list(),
+    info = function() list(name = self$name, version = self$version),
+    caps = function(modern) {
+      caps <- mcp_object()
+      caps$logging <- mcp_object()
+      if (modern && any(unlist(private$modes) %in% c("required", "optional"))) {
+        caps$extensions[[mcp_tasks_key]] <- mcp_object()
       }
-
-      # Check for valid JSON-RPC
-      if (is.null(msg$method)) {
-        return(jsonrpc_error(JSONRPC_INVALID_REQUEST, "Invalid Request", id = msg$id))
+      if (length(private$skills)) caps$extensions[[mcp_skills_key]] <- list(directoryRead = TRUE)
+      if (length(self$tools)) caps$tools <- list(listChanged = TRUE)
+      if (length(self$prompts)) caps$prompts <- list(listChanged = TRUE)
+      if (length(self$resources) || length(self$templates)) {
+        caps$resources <- list(subscribe = TRUE, listChanged = TRUE)
       }
-
-      # Route to handler
-      handler <- private$get_handler(msg$method)
-
-      if (is.null(handler)) {
-        # Check if this is a notification (no id)
-        if (is.null(msg$id)) {
-          return(NULL)
-        }
-        return(jsonrpc_error(JSONRPC_METHOD_NOT_FOUND, 
-                            paste("Method not found:", msg$method), 
-                            id = msg$id))
-      }
-
-      # Execute handler
-      tryCatch({
-        result <- handler(msg$params)
-        # Notifications don't get responses
-        if (is.null(msg$id)) {
-          return(NULL)
-        }
-        jsonrpc_response(result, id = msg$id)
-      }, error = function(e) {
-        jsonrpc_error(JSONRPC_INTERNAL_ERROR, conditionMessage(e), id = msg$id)
-      })
+      if (!is.null(private$completion)) caps$completions <- mcp_object()
+      caps
     },
 
-    get_handler = function(method) {
-      handlers <- list(
-        "initialize" = private$handle_initialize,
-        "ping" = private$handle_ping,
-        "notifications/initialized" = private$handle_initialized,
-        "tools/list" = private$handle_tools_list,
-        "tools/call" = private$handle_tools_call,
-        "resources/list" = private$handle_resources_list,
-        "resources/read" = private$handle_resources_read
-      )
-      handlers[[method]]
-    },
-
-    handle_initialize = function(params) {
-      # Answer with the version the client asked for when this server speaks
-      # it (the methods implemented here are unchanged across these
-      # revisions), otherwise with the newest one it does speak; the client
-      # decides whether it can continue.
-      requested <- params$protocolVersion %||% ""
-      version <- if (requested %in% MCP_SERVER_PROTOCOL_VERSIONS) {
-        requested
+    route = function(ctx) {
+      peer <- ctx$peer
+      method <- ctx$msg$method
+      p <- ctx$params
+      mcp_tasks_tick(private$tasks, private$peers)
+      if (ctx$modern) {
+        if (!identical(ctx$version, mcp_modern)) {
+          mcp_fail(-32022L, "Unsupported protocol version",
+                   list(requested = ctx$version, supported = as.list(mcp_versions)))
+        }
+        mcp_require(mcp_is_object(ctx$caps), "Missing client capabilities")
+        level <- ctx$meta[[mcp_level_key]]
+        if (!is.null(level)) mcp_require(mcp_string(level) && level %in% mcp_levels, "Invalid log level")
+        if (method == "server/discover") {
+          result <- list(supportedVersions = as.list(mcp_versions), capabilities = private$caps(TRUE))
+          result$instructions <- private$instructions
+          return(result)
+        }
+        if (method %in% c("tasks/get", "tasks/cancel", "tasks/update")) {
+          return(mcp_task_request(private$tasks, ctx, private$peers))
+        }
+        ctx$answers <- mcp_open_state(ctx, private$key)
       } else {
-        MCP_SERVER_PROTOCOL_VERSIONS[[length(MCP_SERVER_PROTOCOL_VERSIONS)]]
-      }
-      list(
-        protocolVersion = version,
-        serverInfo = list(
-          name = self$name,
-          version = self$version
-        ),
-        # MCP spec: each declared capability is an OBJECT. jsonlite renders an
-        # empty unnamed R list as `[]` (array), which the official MCP SDK
-        # (2.x, as used by dsh) rejects with "expected object, received
-        # array" — so an empty capability must be an explicitly named empty
-        # list, and undeclared capabilities must be omitted, never `null`.
-        capabilities = {
-          caps <- list()
-          if (length(self$tools) > 0) {
-            caps$tools <- structure(list(), names = character(0))
+        if (method == "initialize") {
+          mcp_require(mcp_string(p$protocolVersion), "Missing protocol version")
+          if (!is.null(p$capabilities)) mcp_require(mcp_is_object(p$capabilities), "Invalid capabilities")
+          if (peer$strict) {
+            mcp_require(is.null(peer$version), "Already initialized")
+            mcp_require(mcp_is_object(p$clientInfo) && mcp_string(p$clientInfo$name) &&
+                        mcp_string(p$clientInfo$version), "Invalid client info")
           }
-          if (length(self$resources) > 0) {
-            caps$resources <- structure(list(), names = character(0))
-          }
-          caps
+          peer$version <- if (p$protocolVersion %in% mcp_legacy_versions) p$protocolVersion else
+            mcp_legacy_versions[[1L]]
+          peer$caps <- p$capabilities %||% mcp_object()
+          peer$subscriptions$legacy <- list(send = peer$send, filter = list(
+            toolsListChanged = TRUE, resourcesListChanged = TRUE, promptsListChanged = TRUE))
+          result <- list(protocolVersion = peer$version, capabilities = private$caps(FALSE),
+                         serverInfo = private$info())
+          result$instructions <- private$instructions
+          return(result)
         }
+        if (method == "ping") return(mcp_object())
+        # Older stdio clients can issue the first call immediately after
+        # initialize. Require the full handshake on current sessions.
+        early_stdio <- isTRUE(peer$stdio) && !is.null(peer$version) &&
+          peer$version %in% c("2024-11-05", "2025-03-26", "2025-06-18")
+        if (peer$strict && !peer$ready && !early_stdio) mcp_invalid("Missing MCP metadata or initialization")
+        if (method == "logging/setLevel") {
+          mcp_require(p$level %in% mcp_levels, "Invalid log level")
+          peer$level <- p$level
+          return(mcp_object())
+        }
+      }
+      page <- function(x, key) mcp_page(x, key, p$cursor, private$page_size)
+      if (length(private$skills)) {
+        if (method == "skills/list") return(page(private$skills, "skills"))
+        if (method == "skills/get") {
+          mcp_require(mcp_nonempty(p$uri) && !is.null(private$skills[[p$uri]]), "Unknown skill")
+          return(list(skill = private$skills[[p$uri]]))
+        }
+        if (method == "resources/directory/read") {
+          mcp_require(mcp_nonempty(p$uri) && !is.null(private$directories[[p$uri]]), "Unknown directory")
+          return(page(private$directories[[p$uri]], "resources"))
+        }
+      }
+      public_fields <- function(x) x[setdiff(names(x), c("read_fn", "render"))]
+      switch(method,
+        "tools/list" = page(self$definitions, "tools"),
+        "tools/call" = mcp_run_tool(self, p, ctx, private$tasks, private$modes),
+        "resources/list" = page(lapply(self$resources, public_fields), "resources"),
+        "resources/templates/list" = page(lapply(self$templates, public_fields), "resourceTemplates"),
+        "resources/read" = mcp_read_resource(self, p$uri, ctx$modern),
+        "prompts/list" = page(lapply(self$prompts, public_fields), "prompts"),
+        "prompts/get" = mcp_render_prompt(self, p),
+        "resources/subscribe" = , "resources/unsubscribe" = , "subscriptions/listen" =
+          mcp_subscribe(ctx),
+        "completion/complete" = {
+          if (is.null(private$completion)) mcp_fail(-32601L, "Completions unavailable")
+          mcp_require(mcp_is_object(p$ref) && mcp_is_object(p$argument) &&
+            mcp_nonempty(p$argument$name) && mcp_string(p$argument$value), "Invalid completion")
+          values <- private$completion(p$ref, p$argument, p$context)
+          list(completion = list(values = as.list(unname(utils::head(values, 100L))),
+                                 total = length(values), hasMore = length(values) > 100L))
+        },
+        mcp_fail(-32601L, paste("Method not found:", method))
       )
-    },
-
-    handle_initialized = function(params) {
-      private$initialized <- TRUE
-      NULL
-    },
-
-    # MCP requires every party to answer `ping` with an empty result; without
-    # it clients that keep the connection alive this way saw "Method not found".
-    handle_ping = function(params) {
-      structure(list(), names = character(0))
-    },
-
-    handle_tools_list = function(params) {
-      tool_defs <- lapply(self$tools, function(t) {
-        list(
-          name = t$name,
-          description = t$description,
-          inputSchema = t$parameters
-        )
-      })
-      list(tools = unname(tool_defs))
-    },
-
-    handle_tools_call = function(params) {
-      tool_name <- params$name
-      arguments <- params$arguments %||% list()
-
-      tool <- self$tools[[tool_name]]
-      if (is.null(tool)) {
-        stop("Unknown tool: ", tool_name)
-      }
-
-      # Execute the tool with R-level standard output diverted. stdout IS the
-      # protocol channel: anything a tool prints (print(), cat(), a package's
-      # progress lines) would otherwise land between JSON-RPC messages, and a
-      # conforming client rejects the stream. What the tool printed is kept
-      # and returned as an extra text item after the result.
-      printed <- character()
-      sink_con <- textConnection("printed", open = "w", local = TRUE)
-      sink(sink_con, type = "output")
-      result <- tryCatch({
-        tool$run(arguments)
-      }, error = function(e) {
-        list(
-          content = list(
-            list(type = "text", text = paste("Error:", conditionMessage(e)))
-          ),
-          isError = TRUE
-        )
-      }, finally = {
-        sink(type = "output")
-        close(sink_con)
-      })
-
-      out <- if (is.list(result) && !is.null(result$content)) {
-        result
-      } else {
-        list(
-          content = list(
-            list(type = "text", text = mcp_text_value(result))
-          )
-        )
-      }
-      if (length(printed) && any(nzchar(printed))) {
-        out$content <- c(out$content, list(list(
-          type = "text",
-          text = paste0("[printed output]\n", paste(printed, collapse = "\n"))
-        )))
-      }
-      out
-    },
-
-    handle_resources_list = function(params) {
-      resource_defs <- lapply(self$resources, function(r) {
-        list(
-          uri = r$uri,
-          name = r$name,
-          description = r$description,
-          mimeType = r$mimeType
-        )
-      })
-      list(resources = unname(resource_defs))
-    },
-
-    handle_resources_read = function(params) {
-      uri <- params$uri
-      resource <- self$resources[[uri]]
-
-      if (is.null(resource)) {
-        stop("Unknown resource: ", uri)
-      }
-
-      content <- resource$read_fn()
-
-      list(
-        contents = list(
-          list(
-            uri = uri,
-            mimeType = resource$mimeType,
-            text = as.character(content)
-          )
-        )
-      )
-    },
-
-    send_response = function(response) {
-      json_str <- mcp_serialize(response)
-      cat(json_str, "\n", sep = "")
-      flush(stdout())
     }
   )
 )
 
-#' Create an MCP Server
+#' Create an MCP server
 #'
-#' Convenience function to create an MCP server.
-#'
-#' @param name Server name
-#' @param version Server version
-#' @return An McpServer object
+#' @param name Server name.
+#' @param version Server implementation version.
+#' @param page_size Maximum number of entries per list response.
+#' @param ttl_ms Freshness hint in milliseconds for cacheable modern responses.
+#' @param instructions Optional usage instructions for clients.
+#' @return An [McpServer].
 #' @export
-#'
 #' @examples
-#' \donttest{
-#' if (interactive()) {
-#' # Create a server with a custom tool
-#' server <- create_mcp_server("my-r-server")
-#'
-#' # Add a tool
-#' server$add_tool(tool(
-#'   name = "calculate",
-#'   description = "Perform a calculation",
-#'   parameters = z_object(
-#'     expression = z_string(description = "R expression to evaluate")
-#'   ),
-#'   execute = function(args) {
-#'     eval(parse(text = args$expression))
-#'   }
-#' ))
-#'
-#' # Start listening (blocking)
-#' server$listen()
-#' }
-#' }
-create_mcp_server <- function(name = "r-mcp-server", version = "0.1.0") {
-  McpServer$new(name, version)
-}
-
-
-# Protocol revisions this server answers to, oldest first.
-MCP_SERVER_PROTOCOL_VERSIONS <- c("2024-11-05", "2025-03-26", "2025-06-18")
-
-# One text string for a tool's return value: a character vector is joined by
-# newlines (as.character() on a list used to produce a deparsed "list(...)").
-mcp_text_value <- function(x) {
-  if (is.null(x)) {
-    return("")
-  }
-  if (is.character(x)) {
-    return(paste(x, collapse = "\n"))
-  }
-  if (is.atomic(x)) {
-    return(paste(format(x), collapse = "\n"))
-  }
-  as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
+#' server <- create_mcp_server("calculator")
+#' numbers <- aisdk::z_object(x = aisdk::z_number(),
+#'                            y = aisdk::z_number())
+#' server$add_tool(function(x, y) x + y, "add", parameters = numbers)
+create_mcp_server <- function(name = "r-mcp-server", version = "0.1.0",
+                              page_size = Inf, ttl_ms = 0, instructions = NULL) {
+  McpServer$new(name, version, page_size, ttl_ms, instructions)
 }

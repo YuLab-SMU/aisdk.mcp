@@ -16,17 +16,13 @@ NULL
 #' @return A capabilities list (empty, or advertising `sampling`).
 #' @keywords internal
 mcp_client_capabilities <- function(has_sampling = FALSE) {
-  if (isTRUE(has_sampling)) {
-    return(list(sampling = structure(list(), names = character(0))))
-  }
-  structure(list(), names = character(0))
+  if (isTRUE(has_sampling)) list(sampling = mcp_object()) else mcp_object()
 }
 
 #' Convert MCP sampling messages to aisdk message format
 #'
-#' MCP messages are `{role, content: {type: "text", text}}`; aisdk wants
-#' `{role, content}`. Non-text content blocks are best-effort flattened to their
-#' text (or dropped when they carry none).
+#' Converts single text blocks or lists of text blocks into role and text
+#' pairs. Blocks without text are omitted.
 #'
 #' @param mcp_messages A list of MCP `SamplingMessage` objects.
 #' @return A list of aisdk messages.
@@ -34,7 +30,9 @@ mcp_client_capabilities <- function(has_sampling = FALSE) {
 mcp_sampling_messages_to_aisdk <- function(mcp_messages) {
   out <- lapply(mcp_messages %||% list(), function(m) {
     content <- m$content
-    text <- if (is.list(content)) {
+    text <- if (mcp_array(content)) {
+      paste(vapply(content, function(block) block$text %||% "", character(1)), collapse = "\n")
+    } else if (is.list(content)) {
       content$text %||% ""
     } else {
       as.character(content %||% "")
@@ -76,49 +74,17 @@ mcp_build_sampling_result <- function(text, model = "unknown", stop_reason = "en
 
 #' Dispatch a server-initiated request to the right client handler
 #'
-#' A client must answer certain server->client requests. This turns one such
-#' request into the JSON-RPC response to send back: `ping` (liveness),
-#' `sampling/createMessage` (routed to `sampling_handler`), and a
-#' method-not-found error for anything else.
+#' Replies to ping and sampling requests with a JSON-RPC response.
+#' Other methods receive a method-not-found error.
 #'
 #' @param msg The deserialized JSON-RPC request from the server.
 #' @param sampling_handler Optional `function(params)` returning a
-#'   CreateMessageResult; `NULL` if the client did not register one.
+#'   CreateMessageResult, or `NULL` if no handler is registered.
 #' @return A JSON-RPC response list (never signals; handler errors become a
 #'   JSON-RPC internal error so the server always gets a reply).
 #' @keywords internal
 mcp_handle_server_request <- function(msg, sampling_handler = NULL) {
-  method <- msg$method
-  id <- msg$id
-
-  if (identical(method, "ping")) {
-    return(jsonrpc_response(structure(list(), names = character(0)), id))
-  }
-
-  if (identical(method, "sampling/createMessage")) {
-    if (!is.function(sampling_handler)) {
-      return(jsonrpc_error(
-        JSONRPC_METHOD_NOT_FOUND,
-        "This client did not register a sampling handler.",
-        id
-      ))
-    }
-    result <- tryCatch(sampling_handler(msg$params %||% list()), error = function(e) e)
-    if (inherits(result, "condition")) {
-      return(jsonrpc_error(
-        JSONRPC_INTERNAL_ERROR,
-        paste0("Sampling handler failed: ", conditionMessage(result)),
-        id
-      ))
-    }
-    return(jsonrpc_response(result, id))
-  }
-
-  jsonrpc_error(
-    JSONRPC_METHOD_NOT_FOUND,
-    paste0("Method not supported by this client: ", method %||% "<none>"),
-    id
-  )
+  mcp_response_for(msg, list("sampling/createMessage" = sampling_handler))
 }
 
 #' Extract a model id string from a model object or id
@@ -135,14 +101,12 @@ mcp_model_id <- function(model) {
 
 #' Create an aisdk-backed sampling handler
 #'
-#' Returns a `function(params)` suitable as an [McpClient]'s `sampling_handler`:
-#' it converts an incoming `sampling/createMessage` request into an aisdk
-#' [aisdk::generate_text()] call and formats the reply as an MCP
-#' `CreateMessageResult`. The server's `modelPreferences` are advisory — the
-#' `model` you pass here is authoritative, which keeps API keys on the client.
+#' Use the returned function as the sampling handler of a trusted MCP client.
+#' It calls [aisdk::generate_text()] with the local model. The server can
+#' suggest generation settings. Explicit local settings take precedence.
+#' The built-in adapter handles text. Use a custom handler for media.
 #'
-#' @param model An aisdk model object or id string used to answer sampling
-#'   requests (e.g. `"anthropic:claude-sonnet-5"`).
+#' @param model An aisdk model object or model id.
 #' @param ... Extra arguments forwarded to [aisdk::generate_text()] on every
 #'   sampling call (e.g. `temperature`).
 #' @return A function of one argument (the request params).
@@ -156,16 +120,10 @@ mcp_sampling_handler <- function(model = NULL, ...) {
     if (length(messages) == 0) {
       messages <- list(list(role = "user", content = ""))
     }
-    args <- c(
-      list(
-        model = model,
-        prompt = messages,
-        system = params$systemPrompt,
-        max_tokens = params$maxTokens,
-        temperature = params$temperature
-      ),
-      extra
-    )
+    args <- list(model = model, prompt = messages, system = params$systemPrompt,
+                 max_tokens = params$maxTokens, temperature = params$temperature)
+    # Local policy takes precedence over settings suggested by a remote peer.
+    args[names(extra)] <- extra
     args <- args[!vapply(args, is.null, logical(1))]
     result <- do.call(generate_text, args)
     mcp_build_sampling_result(

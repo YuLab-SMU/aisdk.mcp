@@ -12,7 +12,7 @@ mDNS/DNS-SD (Bonjour) protocol.
   \describe{
     \item{\code{discovered}}{List of discovered MCP endpoints.}
 
-    \item{\code{registry_url}}{URL of the remote skill registry.}
+    \item{\code{registry_url}}{URL of the remote MCP registry.}
   }
   \if{html}{\out{</div>}}
 }
@@ -42,7 +42,7 @@ mDNS/DNS-SD (Bonjour) protocol.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{registry_url}}{Optional URL for remote skill registry.}
+      \item{\code{registry_url}}{Optional URL for remote MCP registry.}
     }
     \if{html}{\out{</div>}}
   }
@@ -106,7 +106,13 @@ mDNS/DNS-SD (Bonjour) protocol.
   Query a discovered server for its capabilities.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpDiscovery$query_capabilities(host, port)}
+    \preformatted{McpDiscovery$query_capabilities(
+  host,
+  port,
+  path = "/mcp",
+  scheme = "http",
+  ...
+)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -114,6 +120,9 @@ mDNS/DNS-SD (Bonjour) protocol.
     \describe{
       \item{\code{host}}{Hostname or IP.}
       \item{\code{port}}{Port number.}
+      \item{\code{path}}{HTTP endpoint path.}
+      \item{\code{scheme}}{URL scheme.}
+      \item{\code{...}}{Additional options for \code{\link[=create_mcp_http_client]{create_mcp_http_client()}}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -141,21 +150,22 @@ mDNS/DNS-SD (Bonjour) protocol.
 \if{html}{\out{<a id="method-McpDiscovery-search_registry"></a>}}
 \if{latex}{\out{\hypertarget{method-McpDiscovery-search_registry}{}}}
 \subsection{\code{McpDiscovery$search_registry()}}{
-  Search the remote registry for skills.
+  Search the MCP registry.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{McpDiscovery$search_registry(query)}
+    \preformatted{McpDiscovery$search_registry(query, cursor = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{query}}{Search query.}
+      \item{\code{cursor}}{Opaque cursor from a previous response.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    A data frame of matching skills.
+    Registry response with servers and pagination metadata.
   }
 }
 

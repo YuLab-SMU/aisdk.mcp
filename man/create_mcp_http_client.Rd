@@ -2,46 +2,60 @@
 % Please edit documentation in R/mcp_http.R
 \name{create_mcp_http_client}
 \alias{create_mcp_http_client}
-\title{Create an MCP Streamable HTTP Client}
+\title{Connect to an MCP server over Streamable HTTP}
 \usage{
 create_mcp_http_client(
   url,
   headers = list(),
   timeout = 120,
-  protocol_version = "2025-06-18",
-  transport = NULL
+  protocol_version = "auto",
+  transport = NULL,
+  oauth = NULL,
+  sampling_handler = NULL,
+  elicitation_handler = NULL,
+  roots_handler = NULL,
+  on_notification = NULL,
+  on_progress = NULL
 )
 }
 \arguments{
-\item{url}{The MCP endpoint, e.g. \code{"https://gpsadb.gzdlab.com/mcp"}.}
+\item{url}{The single MCP endpoint, including any path.}
 
-\item{headers}{Named list of extra HTTP headers (auth, user agent, ...).}
+\item{headers}{Named list of additional HTTP headers. Redirects are disabled.}
 
-\item{timeout}{Seconds allowed per request.}
+\item{timeout}{Time limit for each request in seconds.}
 
-\item{protocol_version}{Protocol version to request; the server echoes the
-version it will speak.}
+\item{protocol_version}{\code{"auto"} probes for modern MCP and falls back to the
+initialize handshake. A dated revision pins the protocol.}
 
-\item{transport}{Optional \verb{function(message)} returning the parsed JSON-RPC
-response. Supplying one bypasses HTTP and is how the test suite runs
-without the network; leave \code{NULL} in normal use.}
+\item{transport}{Optional function of a single JSON-RPC message returning a
+parsed response or NULL for notifications. It replaces HTTP for offline use.}
+
+\item{oauth}{Optional \code{\link[=mcp_oauth]{mcp_oauth()}} configuration.}
+
+\item{sampling_handler}{Optional \code{\link[=mcp_sampling_handler]{mcp_sampling_handler()}} or custom callback.}
+
+\item{elicitation_handler}{Optional function taking elicitation parameters
+and returning a list with \code{action} and optionally \code{content}. Obtain user
+approval before accepting any request.}
+
+\item{roots_handler}{Optional function taking request parameters and returning
+a named list with \code{roots}. Only include paths approved by the user.}
+
+\item{on_notification}{Optional callback receiving a notification message.}
+
+\item{on_progress}{Optional callback receiving progress parameters.}
 }
 \value{
-An \link{McpHttpClient} object.
+A connected \link{McpHttpClient}.
 }
 \description{
-Connect to a remote MCP server whose tools are reached over a single
-JSON-RPC \code{POST} endpoint (MCP 2025-06-18 Streamable HTTP).
-}
-\details{
-Use this instead of \code{\link[=create_mcp_sse_client]{create_mcp_sse_client()}} unless the server documents the
-legacy HTTP+SSE transport: a Streamable HTTP endpoint answers \code{GET} with 405.
+Connect to an MCP server over Streamable HTTP
 }
 \examples{
 \donttest{
 if (interactive()) {
   client <- create_mcp_http_client("https://gpsadb.gzdlab.com/mcp")
-  vapply(client$list_tools(), function(t) t$name, character(1))
   client$call_tool_data("get_database_info")
   client$close()
 }
