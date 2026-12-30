@@ -1,5 +1,8 @@
 # aisdk.mcp (development version)
 
+* `mcp_team_server(reviews = ...)` makes fresh, caller-scoped delivery
+  policies. Only a confirmed report can produce a checked receipt. Review
+  calls count toward the total and coverage never counts as a claim.
 * Delegation can require host-side evidence checks before releasing a
   result. Clients can reject unchecked receipts with `require_checked = TRUE`.
 * Added `mcp_team_server()` and `mcp_delegate_tool()` for scoped agent

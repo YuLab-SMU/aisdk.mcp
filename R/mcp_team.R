@@ -23,8 +23,8 @@
 #'   a second model call. The tool must return text safe for the caller.
 #' @param checks Named list of trusted local functions of `(task, result)`,
 #'   one per selected worker. Only complete, untruncated replies that pass
-#'   the configured check with TRUE are returned for that worker. Other
-#'   workers have `checked = FALSE`. An exact retry reuses the original
+#'   the configured check with TRUE are returned for that worker. Workers
+#'   without checks or reviews have `checked = FALSE`. An exact retry reuses the original
 #'   decision. Use a new request ID if the underlying evidence changes.
 #'   Keep checks read-only and never execute model output in a check.
 #' @param repairs Optional named list of worker policies. Each policy is
@@ -33,7 +33,7 @@
 #'   verifier can trigger one correction within the original worker budget.
 #'   Errors block the reply. Enable only for workers whose tools are safe
 #'   to use again. Callers cannot set the policy. The final receipt still
-#'   uses `checks` independently and only those checks set `checked`.
+#'   uses `checks` independently of repairs.
 #'   Requires an aisdk version with isolated candidate verification.
 #' @param checkpoints Named list of trusted read-only functions of
 #'   `(task, request_id, scope)`. Return NULL while pending, or up to 8192
@@ -54,6 +54,14 @@
 #'   core compact reporting support. Only a successful independent server
 #'   check returning an aisdk claim verdict contributes to `verified_claims`.
 #'   Worker checks, evidence and individual audits stay local.
+#' @param reviews Named list of trusted policy factories. For each new request,
+#'   call the worker's factory with `(task, request_id, scope)`. It must
+#'   return a fresh aisdk delivery review for authorized data in this scope.
+#'   Never use caller-supplied paths or code to configure the policy. The
+#'   server reconfirms the exact verdict before issuing a receipt. Optional
+#'   checks must pass too. Incompatible with repairs, direct tools and
+#'   checkpoints on that worker. The receipt counts review calls within the
+#'   total model budget and counts verified spans without the coverage check.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -74,19 +82,30 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                             max_task_chars = 4096L, max_result_chars = 2048L,
                             max_receipts = 256L, receipt_ttl = 600, direct_tools = list(),
                             checks = list(), repairs = list(), checkpoints = list(),
-                            recover = character(), compact_reports = character()) {
+                            recover = character(), compact_reports = character(),
+                            reviews = list()) {
   agents <- mcp_object(agents)
   allowed_tools <- mcp_object(allowed_tools)
   direct_tools <- mcp_object(direct_tools)
   checks <- mcp_object(checks)
   repairs <- mcp_object(repairs)
   checkpoints <- mcp_object(checkpoints)
+  reviews <- mcp_object(reviews)
+  if (length(reviews)) {
+    if (!"review" %in% names(formals(aisdk::Agent$public_methods$run_isolated)) ||
+        !all(vapply(reviews, is.function, TRUE))) {
+      stop("Reviews require policy factories and aisdk with delivery_review")
+    }
+    if (any(names(reviews) %in% c(names(repairs), names(checkpoints), names(direct_tools)))) {
+      stop("Cannot combine reviews with direct tools, repairs or checkpoints")
+    }
+  }
   if (!all(vapply(checks, is.function, TRUE))) stop("Expected functions in checks")
   ids <- names(agents)
   if (!length(ids) || any(!grepl("^[A-Za-z0-9_-]{1,64}$", ids)) ||
       !is.character(recover) || anyNA(recover) || anyDuplicated(recover) ||
       !all(c(names(allowed_tools), names(direct_tools), names(checks), names(repairs),
-             names(checkpoints), recover) %in% ids)) {
+             names(checkpoints), names(reviews), recover) %in% ids)) {
     stop("Expected named, known agents")
   }
   if (!is.character(compact_reports) || anyNA(compact_reports) ||
@@ -204,8 +223,24 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
         options$repair_hint <- paste(repair$hint,
           sprintf("Return at most %d characters.", max_result_chars))
       }
+      check <- checks[[agent]]
+      factory <- reviews[[agent]]
+      if (!is.null(factory)) {
+        policy <- factory(task, request_id, scope)
+        if (!inherits(policy, "aisdk_delivery_review")) stop("Invalid review")
+        options$review <- policy
+        additional <- check
+        check <- function(task, result) {
+          if (!is.null(additional) && !isTRUE(additional(task, result))) return(FALSE)
+          verdict <- policy$confirm(result$text)
+          if (!inherits(verdict, "aisdk_claim_verdict") ||
+              !identical(attr(verdict, "claim_audit", exact = TRUE),
+                         result$task_state$details$claim_audit)) return(FALSE)
+          verdict
+        }
+      }
       res <- do.call(workers[[agent]]$run_isolated, options)
-      mcp_team_receipt(res, agent, request_id, max_result_chars, task, checks[[agent]])
+      mcp_team_receipt(res, agent, request_id, max_result_chars, task, check)
     }, error = function(e) mcp_error_result("Worker execution failed"))
     entry$result
   }, "delegate_task", description = description, parameters = input)
@@ -234,7 +269,10 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
       audit <- attr(verdict, "claim_audit", exact = TRUE)
       checked <- is.data.frame(audit) && nrow(audit) > 0L &&
         length(audit$status) == nrow(audit) && isTRUE(all(audit$status == "supported"))
-      if (checked) verified_claims <- nrow(audit)
+      if (checked) {
+        checked <- is.numeric(audit$line) && all(is.finite(audit$line)) && any(audit$line > 0L)
+        if (checked) verified_claims <- sum(audit$line > 0L)
+      }
     }
     if (!checked) {
       ok <- FALSE
@@ -248,6 +286,7 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
                   checkpoint_used = isTRUE(res$task_state$details$checkpoint_used),
                   checkpoint_feedback = res$task_state$details$checkpoint_feedback %||% 0L,
                   request_retried = isTRUE(res$task_state$details$request_retried),
+                  review_calls = res$task_state$details$review_calls %||% 0L,
                   model_calls = res$task_state$budget$model_calls,
                   tool_calls = res$task_state$budget$tool_calls_started,
                   total_tokens = res$usage$total_tokens)

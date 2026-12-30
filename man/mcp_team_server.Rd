@@ -20,7 +20,8 @@ mcp_team_server(
   repairs = list(),
   checkpoints = list(),
   recover = character(),
-  compact_reports = character()
+  compact_reports = character(),
+  reviews = list()
 )
 }
 \arguments{
@@ -49,8 +50,8 @@ a second model call. The tool must return text safe for the caller.}
 
 \item{checks}{Named list of trusted local functions of \verb{(task, result)},
 one per selected worker. Only complete, untruncated replies that pass
-the configured check with TRUE are returned for that worker. Other
-workers have \code{checked = FALSE}. An exact retry reuses the original
+the configured check with TRUE are returned for that worker. Workers
+without checks or reviews have \code{checked = FALSE}. An exact retry reuses the original
 decision. Use a new request ID if the underlying evidence changes.
 Keep checks read-only and never execute model output in a check.}
 
@@ -60,7 +61,7 @@ A reply over the size limit or a literal FALSE from this trusted local
 verifier can trigger one correction within the original worker budget.
 Errors block the reply. Enable only for workers whose tools are safe
 to use again. Callers cannot set the policy. The final receipt still
-uses \code{checks} independently and only those checks set \code{checked}.
+uses \code{checks} independently of repairs.
 Requires an aisdk version with isolated candidate verification.}
 
 \item{checkpoints}{Named list of trusted read-only functions of
@@ -84,6 +85,15 @@ instructions, self-contained checkpoint and latest correction. Requires
 core compact reporting support. Only a successful independent server
 check returning an aisdk claim verdict contributes to \code{verified_claims}.
 Worker checks, evidence and individual audits stay local.}
+
+\item{reviews}{Named list of trusted policy factories. For each new request,
+call the worker's factory with \verb{(task, request_id, scope)}. It must
+return a fresh aisdk delivery review for authorized data in this scope.
+Never use caller-supplied paths or code to configure the policy. The
+server reconfirms the exact verdict before issuing a receipt. Optional
+checks must pass too. Incompatible with repairs, direct tools and
+checkpoints on that worker. The receipt counts review calls within the
+total model budget and counts verified spans without the coverage check.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.

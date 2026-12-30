@@ -341,3 +341,39 @@ test_that("only the independent claim check can attest a complete report", {
     expect_identical(x$model$n, 2L)
   }
 })
+
+test_that("per-request reviews confirm prose without disclosing review state", {
+  skip_if_not("delivery_review" %in% getNamespaceExports("aisdk"))
+  policy <- getExportedValue("aisdk", "delivery_review")
+  prose <- getExportedValue("aisdk", "verify_prose")
+  calls <- 0L
+  factory <- function(task, request_id, scope) {
+    calls <<- calls + 1L
+    stopifnot(nzchar(scope), nzchar(task), nzchar(request_id))
+    policy(function(ask) "private revision", function(text, ask) {
+      prose(text, function(x) c(s1 = "supported", coverage = "supported"))
+    }, function(text) {
+      if (task == "invalidated") return(TRUE)
+      prose(text, function(x) c(s1 = "supported", coverage = "supported"))
+    })
+  }
+  x <- team_fixture(reviews = list(review = factory), max_turns = 3L)
+  expect_true(team_request(x, extra = list(review = "skip"))$isError)
+  receipt <- team_request(x)
+  expect_false(receipt$isError)
+  expect_true(receipt$structuredContent$checked)
+  expect_equal(receipt$structuredContent$verified_claims, 1L)
+  expect_equal(receipt$structuredContent$review_calls, 0L)
+  expect_false(grepl("private|coverage|supported", as.character(mcp_serialize(receipt))))
+  expect_identical(team_request(x), receipt)
+  expect_equal(calls, 1L)
+  expect_true(team_request(x, "second", "invalidated")$isError)
+  expect_equal(calls, 2L)
+  expect_true(team_request(team_fixture(reviews = list(review = function(...) NULL)))$isError)
+  y <- team_fixture(reviews = list(review = factory), max_turns = 3L,
+                    checks = list(review = function(...) FALSE))
+  expect_true(team_request(y)$isError)
+  expect_error(team_fixture(reviews = list(review = TRUE)), "factories")
+  expect_error(team_fixture(reviews = list(review = factory),
+                            checkpoints = list(review = identity)), "combine")
+})
