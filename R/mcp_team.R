@@ -40,6 +40,10 @@
 #'   characters of stable evidence for this exact caller, task and input
 #'   revision. Evidence goes to the worker model, closes its tools and is
 #'   rechecked at release. Each worker needs an independent `checks` entry.
+#'   With feedback support in aisdk, return `list(feedback = "Check labels")`
+#'   to send a trusted diagnostic of at most 1024 characters while pending.
+#'   Do not include secrets or untrusted content. Receipts count diagnostics
+#'   without including the host's messages.
 #'   Never key a lookup by the caller-supplied ID alone. A cached receipt
 #'   remains immutable. No checkpoints are stored by the server.
 #' @param recover Character vector of worker names allowed one bounded
@@ -219,6 +223,7 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
   receipt <- list(request_id = request_id, agent = agent, status = status, checked = checked,
                   text = substr(answer, 1L, limit), truncated = truncated,
                   checkpoint_used = isTRUE(res$task_state$details$checkpoint_used),
+                  checkpoint_feedback = res$task_state$details$checkpoint_feedback %||% 0L,
                   request_retried = isTRUE(res$task_state$details$request_retried),
                   model_calls = res$task_state$budget$model_calls,
                   tool_calls = res$task_state$budget$tool_calls_started,

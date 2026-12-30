@@ -67,6 +67,10 @@ Requires an aisdk version with isolated candidate verification.}
 characters of stable evidence for this exact caller, task and input
 revision. Evidence goes to the worker model, closes its tools and is
 rechecked at release. Each worker needs an independent \code{checks} entry.
+With feedback support in aisdk, return \code{list(feedback = "Check labels")}
+to send a trusted diagnostic of at most 1024 characters while pending.
+Do not include secrets or untrusted content. Receipts count diagnostics
+without including the host's messages.
 Never key a lookup by the caller-supplied ID alone. A cached receipt
 remains immutable. No checkpoints are stored by the server.}
 

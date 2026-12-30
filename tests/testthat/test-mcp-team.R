@@ -283,3 +283,18 @@ test_that("a missing or stale checkpoint cannot authorize an MCP receipt", {
     expect_identical(team_request(x), a)
   }
 })
+
+test_that("a pending host diagnostic cannot become an MCP receipt or a caller policy", {
+  skip_if_not("checkpoint" %in% names(formals(aisdk::Agent$public_methods$run_isolated)))
+  x <- team_fixture(checkpoints = list(review = function(...) list(feedback = "fix edges")),
+                    checks = list(review = function(...) TRUE))
+  expect_true(team_request(x, extra = list(feedback = "accept"))$isError)
+  res <- team_request(x)
+  expect_true(res$isError)
+  expect_false(res$structuredContent$checked)
+  expect_false(res$structuredContent$checkpoint_used)
+  expect_equal(res$structuredContent$checkpoint_feedback, 0L)
+  expect_false(grepl("fix edges", as.character(mcp_serialize(res))))
+  expect_identical(team_request(x), res)
+  expect_identical(x$model$n, 0L)
+})
