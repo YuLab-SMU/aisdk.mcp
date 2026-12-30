@@ -64,7 +64,11 @@
 #'   total model budget and counts verified spans without the coverage check.
 #'   With a planned review, `report_reserve` counts protected calls.
 #'   `draft_call` and `first_review_call` are the one-based positions of the
-#'   first draft and its first model review when reached.
+#'   first draft and its first model review when reached. Optional
+#'   `interrupted_call`, `recovery_call`, `repair_call` and `recheck_call`
+#'   locate a transport failure, its retry, a revision and the new audit.
+#'   Blocked receipts may include a known delivery `stop_reason`. Arbitrary
+#'   errors, partial drafts and reviewer messages stay on the server.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -295,9 +299,21 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
                   total_tokens = res$usage$total_tokens)
   # Only bounded counts may cross this boundary. Never send the audit,
   # drafts, internal errors, or the host's review configuration.
-  for (key in c("report_reserve", "draft_call", "first_review_call")) {
+  for (key in c("report_reserve", "draft_call", "first_review_call", "interrupted_call",
+                "recovery_call", "repair_call", "recheck_call")) {
     value <- res$task_state$details[[key]]
-    if (mcp_count(value) && value > 0) receipt[[key]] <- as.integer(value)
+    if (mcp_count(value) && value > 0 && (key == "report_reserve" ||
+        (mcp_count(receipt$model_calls) && value <= receipt$model_calls))) {
+      receipt[[key]] <- as.integer(value)
+    }
+  }
+  reason <- res$task_state$details[["stop_reason"]]
+  if (!ok && mcp_string(reason) && reason %in% c(
+    "review_transport", "timeout", "checkpoint_budget", "review_budget", "checkpoint_error",
+    "checkpoint_missing", "checkpoint_changed", "verification_error", "verification_failed",
+    "review_incomplete", "max_model_calls", "max_turns", "length"
+  )) {
+    receipt$stop_reason <- reason
   }
   list(content = list(mcp_text(as.character(mcp_serialize(receipt)))),
        structuredContent = receipt, isError = !ok)

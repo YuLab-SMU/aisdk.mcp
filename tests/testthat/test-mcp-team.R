@@ -399,3 +399,22 @@ test_that("planned delegation receipts disclose counts without exposing the appr
   expect_equal(reader$n, 1L)
   expect_false(grepl("hidden|unpublished", as.character(mcp_serialize(r))))
 })
+
+test_that("blocked receipts distinguish safe delivery failures and bound call positions", {
+  details <- list(stop_reason = "review_transport", interrupted_call = 3L, recovery_call = 4L,
+                  repair_call = 77L, recheck_call = -1L, draft_call = Inf)
+  issue <- function(d) {
+    res <- list(text = "private draft", task_state = list(status = "blocked", details = d,
+                 budget = list(model_calls = 4L, tool_calls_started = 1L)))
+    mcp_team_receipt(res, "review", "job", 500L)
+  }
+  r <- issue(details)
+  expect_true(r$isError)
+  expect_identical(r$structuredContent$stop_reason, "review_transport")
+  expect_equal(r$structuredContent$interrupted_call, 3L)
+  expect_equal(r$structuredContent$recovery_call, 4L)
+  expect_null(r$structuredContent$repair_call)
+  expect_null(r$structuredContent$recheck_call)
+  details$stop_reason <- "private reviewer complaint"
+  expect_false(grepl("private", as.character(mcp_serialize(issue(details)))))
+})

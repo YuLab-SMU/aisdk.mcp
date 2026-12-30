@@ -96,7 +96,11 @@ checkpoints on that worker. The receipt counts review calls within the
 total model budget and counts verified spans without the coverage check.
 With a planned review, \code{report_reserve} counts protected calls.
 \code{draft_call} and \code{first_review_call} are the one-based positions of the
-first draft and its first model review when reached.}
+first draft and its first model review when reached. Optional
+\code{interrupted_call}, \code{recovery_call}, \code{repair_call} and \code{recheck_call}
+locate a transport failure, its retry, a revision and the new audit.
+Blocked receipts may include a known delivery \code{stop_reason}. Arbitrary
+errors, partial drafts and reviewer messages stay on the server.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.
