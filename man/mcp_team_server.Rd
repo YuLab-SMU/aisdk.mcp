@@ -17,7 +17,9 @@ mcp_team_server(
   receipt_ttl = 600,
   direct_tools = list(),
   checks = list(),
-  repairs = list()
+  repairs = list(),
+  checkpoints = list(),
+  recover = character()
 )
 }
 \arguments{
@@ -59,6 +61,18 @@ Errors block the reply. Enable only for workers whose tools are safe
 to use again. Callers cannot set the policy. The final receipt still
 uses \code{checks} independently and only those checks set \code{checked}.
 Requires an aisdk version with isolated candidate verification.}
+
+\item{checkpoints}{Named list of trusted read-only functions of
+\verb{(task, request_id, scope)}. Return NULL while pending, or up to 8192
+characters of stable evidence for this exact caller, task and input
+revision. Evidence goes to the worker model, closes its tools and is
+rechecked at release. Each worker needs an independent \code{checks} entry.
+Never key a lookup by the caller-supplied ID alone. A cached receipt
+remains immutable. No checkpoints are stored by the server.}
+
+\item{recover}{Character vector of worker names allowed one bounded
+model-request retry before any tool starts or during tool-free reporting.
+The existing receipt and worker limits cover this attempt.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.

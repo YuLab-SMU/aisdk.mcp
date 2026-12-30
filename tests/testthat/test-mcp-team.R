@@ -217,3 +217,69 @@ test_that("candidate failures neither leak nor override the final gate", {
                                                FALSE)) 2L else 1L)
   }
 })
+
+test_that("server checkpoints are scoped and lost model replies share one receipt", {
+  skip_if_not("checkpoint" %in% names(formals(aisdk::Agent$public_methods$run_isolated)))
+  state <- new.env(parent = emptyenv())
+  state$calls <- state$checks <- 0L
+  state$scopes <- character()
+  check <- function(task, result) {
+    state$checks <- state$checks + 1L
+    identical(result$text, "ready") && identical(task, "read")
+  }
+  reader <- function(task, request_id, scope) {
+    stopifnot(identical(task, "read"), identical(request_id, "first"))
+    state$scopes <- c(state$scopes, scope)
+    "server-only evidence"
+  }
+  expect_error(team_fixture(checkpoints = list(review = reader)), "checks")
+  expect_error(team_fixture(recover = "unknown"), "known")
+  x <- team_fixture(checkpoints = list(review = reader), recover = "review",
+                    checks = list(review = check), response = function(params) {
+    state$calls <- state$calls + 1L
+    if (length(params$tools)) stop("unexpected tool")
+    if (state$calls == 1L) stop("connection reset")
+    list(text = "ready", finish_reason = "stop")
+  })
+  expect_true(team_request(x, extra = list(checkpoint = "approved"))$isError)
+  expect_true(team_request(x, extra = list(recover = TRUE))$isError)
+  peer <- aisdk.mcp:::mcp_peer(strict = FALSE)
+  peer$principal <- "readerA"
+  a <- team_request(x, peer = peer)
+  expect_false(a$isError)
+  expect_true(a$structuredContent$checkpoint_used)
+  expect_true(a$structuredContent$request_retried)
+  expect_true(a$structuredContent$checked)
+  expect_equal(a$structuredContent$model_calls, 2)
+  expect_equal(a$structuredContent$tool_calls, 0)
+  expect_identical(team_request(x, peer = peer), a)
+  expect_equal(state$checks, 1L)
+  expect_false(grepl("server-only", as.character(mcp_serialize(a))))
+  peer$principal <- "readerB"
+  b <- team_request(x, peer = peer)
+  expect_false(b$isError)
+  expect_false(b$structuredContent$request_retried)
+  expect_length(unique(state$scopes), 2L)
+  expect_equal(state$checks, 2L)
+})
+
+test_that("a missing or stale checkpoint cannot authorize an MCP receipt", {
+  skip_if_not("checkpoint" %in% names(formals(aisdk::Agent$public_methods$run_isolated)))
+  for (mode in c("missing", "stale", "invalid")) {
+    seen <- new.env(parent = emptyenv())
+    seen$i <- 0L
+    x <- team_fixture(checks = list(review = function(...) TRUE),
+      checkpoints = list(review = function(...) {
+        seen$i <- seen$i + 1L
+        if (mode == "missing") return(NULL)
+        if (mode == "invalid") stop("private exception")
+        paste("revision", seen$i)
+      }))
+    a <- team_request(x)
+    expect_true(a$isError)
+    expect_identical(a$structuredContent$status, "blocked")
+    expect_false(a$structuredContent$checked)
+    expect_false(grepl("answer|private exception|revision", as.character(mcp_serialize(a))))
+    expect_identical(team_request(x), a)
+  }
+})

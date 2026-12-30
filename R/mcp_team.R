@@ -35,6 +35,16 @@
 #'   to use again. Callers cannot set the policy. The final receipt still
 #'   uses `checks` independently and only those checks set `checked`.
 #'   Requires an aisdk version with isolated candidate verification.
+#' @param checkpoints Named list of trusted read-only functions of
+#'   `(task, request_id, scope)`. Return NULL while pending, or up to 8192
+#'   characters of stable evidence for this exact caller, task and input
+#'   revision. Evidence goes to the worker model, closes its tools and is
+#'   rechecked at release. Each worker needs an independent `checks` entry.
+#'   Never key a lookup by the caller-supplied ID alone. A cached receipt
+#'   remains immutable. No checkpoints are stored by the server.
+#' @param recover Character vector of worker names allowed one bounded
+#'   model-request retry before any tool starts or during tool-free reporting.
+#'   The existing receipt and worker limits cover this attempt.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -54,17 +64,32 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                             max_tool_calls = 2L, max_tokens = 1024L, timeout = 60,
                             max_task_chars = 4096L, max_result_chars = 2048L,
                             max_receipts = 256L, receipt_ttl = 600, direct_tools = list(),
-                            checks = list(), repairs = list()) {
+                            checks = list(), repairs = list(), checkpoints = list(),
+                            recover = character()) {
   agents <- mcp_object(agents)
   allowed_tools <- mcp_object(allowed_tools)
   direct_tools <- mcp_object(direct_tools)
   checks <- mcp_object(checks)
   repairs <- mcp_object(repairs)
+  checkpoints <- mcp_object(checkpoints)
   if (!all(vapply(checks, is.function, TRUE))) stop("Expected functions in checks")
   ids <- names(agents)
   if (!length(ids) || any(!grepl("^[A-Za-z0-9_-]{1,64}$", ids)) ||
-      !all(c(names(allowed_tools), names(direct_tools), names(checks), names(repairs)) %in% ids)) {
+      !is.character(recover) || anyNA(recover) || anyDuplicated(recover) ||
+      !all(c(names(allowed_tools), names(direct_tools), names(checks), names(repairs),
+             names(checkpoints), recover) %in% ids)) {
     stop("Expected named, known agents")
+  }
+  if (length(checkpoints) || length(recover)) {
+    if (!all(c("checkpoint", "recover") %in% names(formals(aisdk::Agent$public_methods$run_isolated)))) {
+      stop("Worker delivery policies require aisdk with isolated checkpoints")
+    }
+    if (!all(vapply(checkpoints, is.function, TRUE)) || !all(names(checkpoints) %in% names(checks))) {
+      stop("Each checkpoint requires a function and an independent entry in checks")
+    }
+    if (any(c(names(checkpoints), recover) %in% names(direct_tools))) {
+      stop("Cannot checkpoint or recover a direct tool response")
+    }
   }
   for (id in names(repairs)) {
     policy <- mcp_object(repairs[[id]])
@@ -147,6 +172,12 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                       max_turns = max_turns, max_tool_calls = max_tool_calls,
                       max_tokens = max_tokens, timeout = timeout, direct_tool = direct_tools[[agent]])
       repair <- repairs[[agent]]
+      checkpoint <- checkpoints[[agent]]
+      if (agent %in% recover) options$recover <- TRUE
+      if (!is.null(checkpoint)) {
+        options$checkpoint <- function() checkpoint(task, request_id, scope)
+        options$verify <- function(text) nchar(text) <= max_result_chars
+      }
       if (!is.null(repair)) {
         options$verify <- function(text) {
           if (nchar(text) > max_result_chars) return(FALSE)
@@ -187,6 +218,8 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
   }
   receipt <- list(request_id = request_id, agent = agent, status = status, checked = checked,
                   text = substr(answer, 1L, limit), truncated = truncated,
+                  checkpoint_used = isTRUE(res$task_state$details$checkpoint_used),
+                  request_retried = isTRUE(res$task_state$details$request_retried),
                   model_calls = res$task_state$budget$model_calls,
                   tool_calls = res$task_state$budget$tool_calls_started,
                   total_tokens = res$usage$total_tokens)
