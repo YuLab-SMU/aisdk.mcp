@@ -168,3 +168,52 @@ test_that("pinned delegates can require a checked reply", {
   x <- team_fixture(checks = list(review = function(task, result) identical(result$text, "answer")))
   expect_identical(delegate(x), "answer")
 })
+
+test_that("correction is local, bounded and covered by the same receipt", {
+  skip_if_not("verify" %in% names(formals(aisdk::Agent$public_methods$run_isolated)))
+  policy <- list(verify = function(task, text) identical(task, "read") && text == "done",
+                 hint = "Check the evidence.")
+  expect_error(team_fixture(repairs = list(other = policy)), "known agents")
+  expect_error(team_fixture(repairs = list(review = list(verify = identity))), "hint")
+  expect_error(team_fixture(repairs = list(review = policy),
+                            direct_tools = list(review = "danger")), "direct")
+  for (first in c("bad", "answer that exceeds the limit")) {
+    x <- team_fixture(max_turns = 2L, max_result_chars = 4L,
+      repairs = list(review = policy),
+      checks = list(review = function(task, result) {
+        identical(result$text, "done") && length(result$usage_records) == 2L
+      }), response = function(params) {
+        note <- tail(params$messages, 1L)[[1L]]$content
+        ok <- grepl("Check the evidence.", note, fixed = TRUE) &&
+          grepl("at most 4 characters", note, fixed = TRUE)
+        list(text = if (ok) "done" else first, finish_reason = "stop")
+      })
+    expect_true(team_request(x, extra = list(repairs = "go"))$isError)
+    expect_identical(x$model$n, 0L)
+    out <- team_request(x)
+    expect_false(out$isError)
+    expect_true(out$structuredContent$checked)
+    expect_identical(out$structuredContent$text, "done")
+    expect_equal(out$structuredContent$model_calls, 2)
+    expect_identical(team_request(x), out)
+    expect_identical(x$model$n, 2L)
+  }
+})
+
+test_that("candidate failures neither leak nor override the final gate", {
+  skip_if_not("verify" %in% names(formals(aisdk::Agent$public_methods$run_isolated)))
+  for (check in list(function(...) stop("private detail"), function(...) FALSE,
+                     function(...) TRUE)) {
+    x <- team_fixture(repairs = list(review = list(verify = check, hint = "Review.")),
+                      checks = list(review = function(...) FALSE))
+    out <- team_request(x)
+    expect_true(out$isError)
+    expect_identical(out$structuredContent$status, "blocked")
+    expect_false(out$structuredContent$checked)
+    expect_identical(out$structuredContent$text, "")
+    expect_false(grepl("private detail|answer", as.character(mcp_serialize(out))))
+    expect_identical(team_request(x), out)
+    expect_identical(x$model$n, if (identical(tryCatch(check(), error = function(e) NULL),
+                                               FALSE)) 2L else 1L)
+  }
+})

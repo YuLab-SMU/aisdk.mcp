@@ -27,6 +27,14 @@
 #'   workers have `checked = FALSE`. An exact retry reuses the original
 #'   decision. Use a new request ID if the underlying evidence changes.
 #'   Keep checks read-only and never execute model output in a check.
+#' @param repairs Optional named list of worker policies. Each policy is
+#'   `list(verify = function(task, text) ..., hint = "fixed instruction")`.
+#'   A reply over the size limit or a literal FALSE from this trusted local
+#'   verifier can trigger one correction within the original worker budget.
+#'   Errors block the reply. Enable only for workers whose tools are safe
+#'   to use again. Callers cannot set the policy. The final receipt still
+#'   uses `checks` independently and only those checks set `checked`.
+#'   Requires an aisdk version with isolated candidate verification.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -46,16 +54,28 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                             max_tool_calls = 2L, max_tokens = 1024L, timeout = 60,
                             max_task_chars = 4096L, max_result_chars = 2048L,
                             max_receipts = 256L, receipt_ttl = 600, direct_tools = list(),
-                            checks = list()) {
+                            checks = list(), repairs = list()) {
   agents <- mcp_object(agents)
   allowed_tools <- mcp_object(allowed_tools)
   direct_tools <- mcp_object(direct_tools)
   checks <- mcp_object(checks)
+  repairs <- mcp_object(repairs)
   if (!all(vapply(checks, is.function, TRUE))) stop("Expected functions in checks")
   ids <- names(agents)
   if (!length(ids) || any(!grepl("^[A-Za-z0-9_-]{1,64}$", ids)) ||
-      !all(c(names(allowed_tools), names(direct_tools), names(checks)) %in% ids)) {
+      !all(c(names(allowed_tools), names(direct_tools), names(checks), names(repairs)) %in% ids)) {
     stop("Expected named, known agents")
+  }
+  for (id in names(repairs)) {
+    policy <- mcp_object(repairs[[id]])
+    if (!setequal(names(policy), c("verify", "hint")) || !is.function(policy$verify) ||
+        !mcp_nonempty(policy$hint) || !nzchar(trimws(policy$hint))) {
+      stop("Each repair policy needs a verify function and non-empty hint")
+    }
+    if (!is.null(direct_tools[[id]])) stop("Cannot repair a direct tool response")
+    if (!all(c("verify", "repair_hint") %in% names(formals(aisdk::Agent$public_methods$run_isolated)))) {
+      stop("Worker repairs require aisdk with isolated verification")
+    }
   }
   for (n in list(max_turns, max_tokens, max_task_chars, max_result_chars, max_receipts)) {
     if (!mcp_count(n) || n < 1) stop("Expected positive integer delegation limits")
@@ -123,10 +143,19 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
     })
     # Reserve the ID before any work. Even failed work may have started tools.
     entry$result <- tryCatch({
-      res <- workers[[agent]]$run_isolated(
-        task, allowed_tools[[agent]] %||% character(), max_turns = max_turns,
-        max_tool_calls = max_tool_calls, max_tokens = max_tokens, timeout = timeout,
-        direct_tool = direct_tools[[agent]])
+      options <- list(task = task, allowed_tools = allowed_tools[[agent]] %||% character(),
+                      max_turns = max_turns, max_tool_calls = max_tool_calls,
+                      max_tokens = max_tokens, timeout = timeout, direct_tool = direct_tools[[agent]])
+      repair <- repairs[[agent]]
+      if (!is.null(repair)) {
+        options$verify <- function(text) {
+          if (nchar(text) > max_result_chars) return(FALSE)
+          repair$verify(task, text)
+        }
+        options$repair_hint <- paste(repair$hint,
+          sprintf("Return at most %d characters.", max_result_chars))
+      }
+      res <- do.call(workers[[agent]]$run_isolated, options)
       mcp_team_receipt(res, agent, request_id, max_result_chars, task, checks[[agent]])
     }, error = function(e) mcp_error_result("Worker execution failed"))
     entry$result

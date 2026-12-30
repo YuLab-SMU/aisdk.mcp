@@ -16,7 +16,8 @@ mcp_team_server(
   max_receipts = 256L,
   receipt_ttl = 600,
   direct_tools = list(),
-  checks = list()
+  checks = list(),
+  repairs = list()
 )
 }
 \arguments{
@@ -49,6 +50,15 @@ the configured check with TRUE are returned for that worker. Other
 workers have \code{checked = FALSE}. An exact retry reuses the original
 decision. Use a new request ID if the underlying evidence changes.
 Keep checks read-only and never execute model output in a check.}
+
+\item{repairs}{Optional named list of worker policies. Each policy is
+\code{list(verify = function(task, text) ..., hint = "fixed instruction")}.
+A reply over the size limit or a literal FALSE from this trusted local
+verifier can trigger one correction within the original worker budget.
+Errors block the reply. Enable only for workers whose tools are safe
+to use again. Callers cannot set the policy. The final receipt still
+uses \code{checks} independently and only those checks set \code{checked}.
+Requires an aisdk version with isolated candidate verification.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.
