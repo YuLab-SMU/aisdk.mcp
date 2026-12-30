@@ -19,7 +19,8 @@ mcp_team_server(
   checks = list(),
   repairs = list(),
   checkpoints = list(),
-  recover = character()
+  recover = character(),
+  compact_reports = character()
 )
 }
 \arguments{
@@ -77,6 +78,12 @@ remains immutable. No checkpoints are stored by the server.}
 \item{recover}{Character vector of worker names allowed one bounded
 model-request retry before any tool starts or during tool-free reporting.
 The existing receipt and worker limits cover this attempt.}
+
+\item{compact_reports}{Workers whose report calls use just their initial
+instructions, self-contained checkpoint and latest correction. Requires
+core compact reporting support. Only a successful independent server
+check returning an aisdk claim verdict contributes to \code{verified_claims}.
+Worker checks, evidence and individual audits stay local.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.

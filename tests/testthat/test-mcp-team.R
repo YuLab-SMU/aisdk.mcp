@@ -298,3 +298,46 @@ test_that("a pending host diagnostic cannot become an MCP receipt or a caller po
   expect_identical(team_request(x), res)
   expect_identical(x$model$n, 0L)
 })
+
+test_that("only the independent claim check can attest a complete report", {
+  skip_if_not("verify_claims" %in% getNamespaceExports("aisdk"))
+  verify <- getExportedValue("aisdk", "verify_claims")
+  rules <- c(rate = "Rate 10%.", scope = "Observed only.")
+  good <- "[rate] Rate 10%.\n[scope] Observed only."
+  bad <- "[rate] Rate 10%.\n[scope] Caused by policy."
+  checkpoint <- list(review = function(...) "10% observed, no causal test")
+  check <- list(review = function(task, res) verify(res$text, rules))
+  expect_error(team_fixture(compact_reports = "review"), "checkpoints")
+  x <- team_fixture(checkpoints = checkpoint, checks = check, compact_reports = "review",
+                    response = list(text = bad, finish_reason = "stop"))
+  expect_true(team_request(x, extra = list(verified_claims = 2L))$isError)
+  rejected <- team_request(x)
+  expect_true(rejected$isError)
+  expect_identical(rejected$structuredContent$verified_claims, 0L)
+  expect_false(grepl("Caused|causal|scope", as.character(mcp_serialize(rejected))))
+  delegate <- function(x, n) {
+    transport <- function(msg) x$server$process_message(as.character(mcp_serialize(msg)))
+    client <- create_mcp_http_client("https://example.invalid", transport = transport)
+    on.exit(client$close())
+    mcp_delegate_tool(client, "review", "Review", min_verified_claims = n)$run(
+      list(task = "read", request_id = "first"))
+  }
+  for (strict in c(TRUE, FALSE)) {
+    x <- team_fixture(checkpoints = checkpoint, compact_reports = "review",
+      checks = if (strict) check else list(review = function(...) TRUE),
+      repairs = list(review = list(verify = function(task, text) verify(text, rules),
+                                   hint = "Follow the evidence.")),
+      response = function(params) {
+        fixed <- any(vapply(params$messages, function(m)
+          grepl("[scope] unsupported", m$content, fixed = TRUE), TRUE))
+        list(text = if (fixed) good else bad, finish_reason = "stop")
+      })
+    out <- team_request(x)
+    expect_true(out$structuredContent$checked)
+    expect_equal(out$structuredContent$verified_claims, if (strict) 2L else 0L)
+    if (strict) expect_identical(delegate(x, 2L), good) else expect_error(delegate(x, 1L), "receipt")
+    expect_error(delegate(x, 3L), "receipt")
+    expect_error(delegate(x, -1L))
+    expect_identical(x$model$n, 2L)
+  }
+})

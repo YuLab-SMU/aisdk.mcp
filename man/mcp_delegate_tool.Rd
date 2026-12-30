@@ -10,7 +10,8 @@ mcp_delegate_tool(
   description,
   name = paste0("delegate_to_", agent),
   max_result_chars = 2048L,
-  require_checked = FALSE
+  require_checked = FALSE,
+  min_verified_claims = 0L
 )
 }
 \arguments{
@@ -27,6 +28,11 @@ mcp_delegate_tool(
 \item{require_checked}{Require the server's configured check to have
 passed. Trust only a server whose check and access policy you know.
 The flag describes that check alone.}
+
+\item{min_verified_claims}{Minimum number of assertions individually
+verified by the trusted server's final check. A positive minimum also
+requires a checked receipt. Older receipts lack this count and fail
+when a positive minimum is requested. This does not authenticate a server.}
 }
 \value{
 An aisdk Tool. Supply \code{task} and \code{request_id} to run it.

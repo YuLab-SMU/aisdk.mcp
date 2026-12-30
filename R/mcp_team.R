@@ -49,6 +49,11 @@
 #' @param recover Character vector of worker names allowed one bounded
 #'   model-request retry before any tool starts or during tool-free reporting.
 #'   The existing receipt and worker limits cover this attempt.
+#' @param compact_reports Workers whose report calls use just their initial
+#'   instructions, self-contained checkpoint and latest correction. Requires
+#'   core compact reporting support. Only a successful independent server
+#'   check returning an aisdk claim verdict contributes to `verified_claims`.
+#'   Worker checks, evidence and individual audits stay local.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -69,7 +74,7 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                             max_task_chars = 4096L, max_result_chars = 2048L,
                             max_receipts = 256L, receipt_ttl = 600, direct_tools = list(),
                             checks = list(), repairs = list(), checkpoints = list(),
-                            recover = character()) {
+                            recover = character(), compact_reports = character()) {
   agents <- mcp_object(agents)
   allowed_tools <- mcp_object(allowed_tools)
   direct_tools <- mcp_object(direct_tools)
@@ -83,6 +88,14 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
       !all(c(names(allowed_tools), names(direct_tools), names(checks), names(repairs),
              names(checkpoints), recover) %in% ids)) {
     stop("Expected named, known agents")
+  }
+  if (!is.character(compact_reports) || anyNA(compact_reports) ||
+      anyDuplicated(compact_reports) || !all(compact_reports %in% names(checkpoints))) {
+    stop("Compact reports require named workers with checkpoints")
+  }
+  if (length(compact_reports) &&
+      !"compact_report" %in% names(formals(aisdk::Agent$public_methods$run_isolated))) {
+    stop("Compact reports require aisdk with compact_report")
   }
   if (length(checkpoints) || length(recover)) {
     if (!all(c("checkpoint", "recover") %in% names(formals(aisdk::Agent$public_methods$run_isolated)))) {
@@ -177,6 +190,7 @@ mcp_team_server <- function(agents, allowed_tools = list(), max_turns = 3L,
                       max_tokens = max_tokens, timeout = timeout, direct_tool = direct_tools[[agent]])
       repair <- repairs[[agent]]
       checkpoint <- checkpoints[[agent]]
+      if (agent %in% compact_reports) options$compact_report <- TRUE
       if (agent %in% recover) options$recover <- TRUE
       if (!is.null(checkpoint)) {
         options$checkpoint <- function() checkpoint(task, request_id, scope)
@@ -212,8 +226,16 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
   answer <- if (ok) res$text else ""
   truncated <- nchar(answer) > limit
   checked <- FALSE
+  verified_claims <- 0L
   if (ok && !is.null(check)) {
-    checked <- !truncated && tryCatch(isTRUE(check(task, res)), error = function(e) FALSE)
+    verdict <- if (!truncated) tryCatch(check(task, res), error = function(e) FALSE)
+    checked <- isTRUE(verdict)
+    if (checked && inherits(verdict, "aisdk_claim_verdict")) {
+      audit <- attr(verdict, "claim_audit", exact = TRUE)
+      checked <- is.data.frame(audit) && nrow(audit) > 0L &&
+        length(audit$status) == nrow(audit) && isTRUE(all(audit$status == "supported"))
+      if (checked) verified_claims <- nrow(audit)
+    }
     if (!checked) {
       ok <- FALSE
       answer <- ""
@@ -221,6 +243,7 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
     }
   }
   receipt <- list(request_id = request_id, agent = agent, status = status, checked = checked,
+                  verified_claims = verified_claims,
                   text = substr(answer, 1L, limit), truncated = truncated,
                   checkpoint_used = isTRUE(res$task_state$details$checkpoint_used),
                   checkpoint_feedback = res$task_state$details$checkpoint_feedback %||% 0L,
@@ -247,13 +270,18 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
 #' @param require_checked Require the server's configured check to have
 #'   passed. Trust only a server whose check and access policy you know.
 #'   The flag describes that check alone.
+#' @param min_verified_claims Minimum number of assertions individually
+#'   verified by the trusted server's final check. A positive minimum also
+#'   requires a checked receipt. Older receipts lack this count and fail
+#'   when a positive minimum is requested. This does not authenticate a server.
 #' @return An aisdk Tool. Supply `task` and `request_id` to run it.
 #' @export
 mcp_delegate_tool <- function(client, agent, description, name = paste0("delegate_to_", agent),
-                              max_result_chars = 2048L, require_checked = FALSE) {
+                              max_result_chars = 2048L, require_checked = FALSE,
+                              min_verified_claims = 0L) {
   stopifnot(inherits(client, "McpClient"), mcp_nonempty(agent), mcp_nonempty(description),
             identical(require_checked, TRUE) || identical(require_checked, FALSE),
-            mcp_count(max_result_chars), max_result_chars > 0)
+            mcp_count(min_verified_claims), mcp_count(max_result_chars), max_result_chars > 0)
   owner <- Sys.getpid()
   tool(name, description,
        z_object(task = z_string("A self-contained task. Do not include secrets."),
@@ -267,7 +295,9 @@ mcp_delegate_tool <- function(client, agent, description, name = paste0("delegat
          if (!mcp_is_object(data) || !identical(result[["isError"]] %||% FALSE, FALSE) ||
              !identical(data[["agent"]], agent) || !identical(data[["request_id"]], request_id) ||
              !identical(data[["status"]], "completed") || !identical(data[["truncated"]], FALSE) ||
-             (require_checked && !identical(data[["checked"]], TRUE)) ||
+             ((require_checked || min_verified_claims > 0) && !identical(data[["checked"]], TRUE)) ||
+             (min_verified_claims > 0 && (!mcp_count(data[["verified_claims"]]) ||
+                                          data[["verified_claims"]] < min_verified_claims)) ||
              !mcp_nonempty(data[["text"]]) || nchar(data[["text"]]) > max_result_chars) {
            stop("Missing, incomplete or invalid delegation receipt")
          }
