@@ -377,3 +377,25 @@ test_that("per-request reviews confirm prose without disclosing review state", {
   expect_error(team_fixture(reviews = list(review = factory),
                             checkpoints = list(review = identity)), "combine")
 })
+
+test_that("planned delegation receipts disclose counts without exposing the approval", {
+  skip_if_not("delivery_review" %in% getNamespaceExports("aisdk"))
+  review <- getExportedValue("aisdk", "delivery_review")
+  skip_if_not("checkpoint_calls" %in% names(formals(review)))
+  prose <- getExportedValue("aisdk", "verify_prose")
+  reader <- team_fixture()$model
+  confirm <- function(text) prose(text, function(s) c(s1 = "supported", coverage = "supported"))
+  factory <- function(...) review(function(ask) "unpublished data", function(text, ask) {
+    ask(reader, list(list(role = "user", content = "hidden check")), 90L)
+    confirm(text)
+  }, confirm, checkpoint_calls = function() 0L)
+  x <- team_fixture(reviews = list(review = factory), max_turns = 4L)
+  r <- team_request(x)
+  expect_false(r$isError)
+  expect_equal(r$structuredContent$report_reserve, 4L)
+  expect_equal(r$structuredContent$draft_call, 1L)
+  expect_equal(r$structuredContent$first_review_call, 2L)
+  expect_identical(team_request(x), r)
+  expect_equal(reader$n, 1L)
+  expect_false(grepl("hidden|unpublished", as.character(mcp_serialize(r))))
+})

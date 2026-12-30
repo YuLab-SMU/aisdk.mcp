@@ -62,6 +62,9 @@
 #'   checks must pass too. Incompatible with repairs, direct tools and
 #'   checkpoints on that worker. The receipt counts review calls within the
 #'   total model budget and counts verified spans without the coverage check.
+#'   With a planned review, `report_reserve` counts protected calls.
+#'   `draft_call` and `first_review_call` are the one-based positions of the
+#'   first draft and its first model review when reached.
 #' @param max_turns,max_tool_calls Limits on model calls and tool starts.
 #' @param max_tokens Per-call output token limit requested from the model.
 #' @param timeout Worker time budget in seconds. R tools must cooperate.
@@ -290,6 +293,12 @@ mcp_team_receipt <- function(res, agent, request_id, limit, task = NULL, check =
                   model_calls = res$task_state$budget$model_calls,
                   tool_calls = res$task_state$budget$tool_calls_started,
                   total_tokens = res$usage$total_tokens)
+  # Only bounded counts may cross this boundary. Never send the audit,
+  # drafts, internal errors, or the host's review configuration.
+  for (key in c("report_reserve", "draft_call", "first_review_call")) {
+    value <- res$task_state$details[[key]]
+    if (mcp_count(value) && value > 0) receipt[[key]] <- as.integer(value)
+  }
   list(content = list(mcp_text(as.character(mcp_serialize(receipt)))),
        structuredContent = receipt, isError = !ok)
 }

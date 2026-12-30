@@ -1,5 +1,8 @@
 # aisdk.mcp (development version)
 
+* Delegation receipts can report the number of calls reserved for
+  writing and verification, plus the first draft and review positions.
+  The receipt exposes no extra text or reviewer output.
 * `mcp_team_server(reviews = ...)` makes fresh, caller-scoped delivery
   policies. Only a confirmed report can produce a checked receipt. Review
   calls count toward the total and coverage never counts as a claim.

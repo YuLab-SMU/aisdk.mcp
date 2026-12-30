@@ -93,7 +93,10 @@ Never use caller-supplied paths or code to configure the policy. The
 server reconfirms the exact verdict before issuing a receipt. Optional
 checks must pass too. Incompatible with repairs, direct tools and
 checkpoints on that worker. The receipt counts review calls within the
-total model budget and counts verified spans without the coverage check.}
+total model budget and counts verified spans without the coverage check.
+With a planned review, \code{report_reserve} counts protected calls.
+\code{draft_call} and \code{first_review_call} are the one-based positions of the
+first draft and its first model review when reached.}
 }
 \value{
 An \link{McpServer} with just the \code{delegate_task} tool.
