@@ -6,7 +6,7 @@ mcp_write_line <- function(process, value, deadline) {
     bytes <- process$write_input(bytes)
     if (!length(bytes)) break
     mcp_remaining(deadline)
-    if (process$has_error_connection()) process$read_error()
+    if (process$has_error_connection()) process$read_error(n = 8192L)
     Sys.sleep(0.002)
   }
 }
@@ -23,10 +23,11 @@ mcp_close_process <- function(process) {
   invisible(NULL)
 }
 
-mcp_stdio <- function(command, args, env, inherit_env) {
+mcp_stdio <- function(command, args, env, inherit_env, frame_limit = 32 * 1024^2) {
   tr <- new.env(parent = emptyenv())
   tr$type <- "stdio"
   tr$start <- function() {
+    tr$frames <- mcp_frames(frame_limit)
     tr$process <- processx::process$new(
       command, args, stdin = "|", stdout = "|", stderr = "|", encoding = "UTF-8",
       env = mcp_build_process_env(env, inherit_env), cleanup = TRUE
@@ -39,15 +40,25 @@ mcp_stdio <- function(command, args, env, inherit_env) {
     p <- tr$process
     repeat {
       left <- mcp_remaining(deadline)
-      line <- p$read_output_lines(n = 1L)
-      # Drain the error pipe even when the application does not consume logs.
+      # Both pipes can be busy for hours. Diagnostics never debit the
+      # response and do not extend the absolute deadline.
       p$read_error(n = 8192L)
-      if (length(line) && nzchar(line)) {
+      frames <- tr$frames
+      chunk <- if (nzchar(frames$tail)) "" else p$read_output(n = 65536L)
+      line <- frames$take(chunk)
+      if (inherits(line, "mcp_oversize")) {
+        msg <- mcp_oversize(line, function(x) tr$send(x, deadline))
+        if (!is.null(msg)) return(dispatch(msg))
+        next
+      }
+      if (!is.null(line)) {
+        if (!nzchar(trimws(line))) next
         msg <- mcp_deserialize(line)
         if (!mcp_is_object(msg)) stop("Invalid JSON-RPC message on stdout")
         return(dispatch(msg))
       }
-      if (!p$is_alive() && !length(line)) {
+      if (nzchar(chunk)) next
+      if (!p$is_alive() && !p$is_incomplete_output()) {
         rlang::abort("MCP server closed the connection", class = "mcp_closed")
       }
       p$poll_io(as.integer(min(50, ceiling(left * 1000))))
